@@ -18,7 +18,8 @@ pnpm format:check
 `pnpm check`は型チェック、ビルド、テストを順に実行します。テストにはVitestを使用し、
 `src/`内の機能をまたぐimportには`package.json`の`imports`で定義した`#src/*`を使うため、
 ビルドせずに`node src/cli.ts`でもCLIを起動できます。
-CIはmacOS、Ubuntu、Windowsで、サポート下限のNode.js 22.18.xを使ってこれらの検証を実行します。
+CIはUbuntuとWindowsで、サポート下限のNode.js 22.18.xを使ってこれらの検証を実行します。
+macOSでの振る舞いは、プラットフォームを注入した単体テストで検証します。
 
 ## テスト
 
