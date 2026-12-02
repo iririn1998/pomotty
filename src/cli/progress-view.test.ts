@@ -60,11 +60,13 @@ const SETTINGS = {
   createView = ({
     color,
     interactive,
+    muted = false,
     stdinIsTTY = true,
     stdoutIsTTY = true,
   }: {
     readonly color?: boolean;
     readonly interactive?: boolean;
+    readonly muted?: boolean;
     readonly stdinIsTTY?: boolean;
     readonly stdoutIsTTY?: boolean;
   } = {}): {
@@ -81,6 +83,7 @@ const SETTINGS = {
       view: TimerView = createProgressView({
         color,
         interactive,
+        muted,
         onStop: (reason) => {
           stops.push(reason);
         },
@@ -156,6 +159,12 @@ describe('表示の選択', () => {
 });
 
 describe('1行ずつの表示', () => {
+  test.each([true, false])('開始時のミュート状態%sを保つ', (muted) => {
+    const { view } = createView({ interactive: false, muted });
+
+    expect(view.isMuted()).toBe(muted);
+  });
+
   test('フェーズの開始と完了だけを出力し、skipとtickでは何も出力しない', () => {
     const { terminal, view } = createView({ interactive: false });
 
@@ -201,14 +210,48 @@ describe('残り時間の画面のキー操作', () => {
     expect(stops).toEqual([]);
   });
 
+  test('mを押すと期限を精算してからミュートを切り替え、もう一度押すと解除する', async () => {
+    const { stdin, stops, view } = createView({ interactive: true }),
+      controls = createControls();
+
+    view.bindControls?.(controls);
+    stdin.write('m');
+    await flush();
+
+    expect(controls.calls).toEqual(['settle']);
+    expect(view.isMuted()).toBe(true);
+
+    stdin.write('M');
+    await flush();
+    view.finish();
+
+    expect(controls.calls).toEqual(['settle', 'settle']);
+    expect(view.isMuted()).toBe(false);
+    expect(stops).toEqual([]);
+  });
+
+  test('精算でタイマーが完了した場合は、mでミュートを切り替えない', async () => {
+    const { stdin, view } = createView({ interactive: true }),
+      controls = createControls(true);
+
+    view.bindControls?.(controls);
+    stdin.write('m');
+    await flush();
+    view.finish();
+
+    expect(controls.calls).toEqual(['settle']);
+    expect(view.isMuted()).toBe(false);
+  });
+
   test('タイマー操作を受け取る前のキーは無視する', async () => {
     const { stdin, stops, view } = createView({ interactive: true });
 
-    stdin.write('q');
+    stdin.write('qm');
     await flush();
     view.finish();
 
     expect(stops).toEqual([]);
+    expect(view.isMuted()).toBe(false);
   });
 
   test('シグナルではタイマーを精算せずに止める', () => {
@@ -293,6 +336,39 @@ describe('残り時間の画面の描画', () => {
       '⏩ Break skipped.',
       '  🍅 WORK                      Cycle 1 / 2',
     ]);
+  });
+
+  test('ミュートして開始すると、見出しとキー操作の案内に示す', () => {
+    const { terminal, view } = createView({ interactive: true, muted: true });
+
+    view.onTick?.(RUNNING, NOW);
+    view.finish();
+
+    expect(view.isMuted()).toBe(true);
+    expect(terminal.lines()[0]).toBe('  🍅 WORK  🔇 MUTED            Cycle 1 / 2');
+    expect(terminal.lines().at(-1)).toBe('  [space] pause   [s] skip   [q] quit   [m] unmute');
+  });
+
+  test('mでミュートを切り替えると、次のtickを待たずに画面を描き直す', async () => {
+    const { stdin, terminal, view } = createView({ interactive: true });
+
+    view.bindControls?.(createControls());
+    view.onTick?.(RUNNING, NOW);
+
+    expect(terminal.lines()[0]).toBe('  🍅 WORK                      Cycle 1 / 2');
+
+    stdin.write('m');
+    await flush();
+
+    expect(terminal.lines()[0]).toBe('  🍅 WORK  🔇 MUTED            Cycle 1 / 2');
+    expect(terminal.lines().at(-1)).toBe('  [space] pause   [s] skip   [q] quit   [m] unmute');
+
+    stdin.write('m');
+    await flush();
+    view.finish();
+
+    expect(terminal.lines()[0]).toBe('  🍅 WORK                      Cycle 1 / 2');
+    expect(terminal.lines().at(-1)).toBe('  [space] pause   [s] skip   [q] quit   [m] mute');
   });
 
   test('端末幅が変わると直前の状態で新しい幅の画面を追記する', () => {

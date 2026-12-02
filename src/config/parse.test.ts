@@ -12,8 +12,11 @@ const PATH = '/home/u/.config/pomotty/config.json',
   });
 
 describe('正しい設定', () => {
-  test('空のオブジェクトを受理する', () => {
-    expect(parse({})).toEqual({ config: { presets: new Map(), values: {} }, kind: 'ok' });
+  test('空のオブジェクトを受理し、ミュートしない設定とする', () => {
+    expect(parse({})).toEqual({
+      config: { mute: false, presets: new Map(), values: {} },
+      kind: 'ok',
+    });
   });
 
   test('すべての項目を読み取る', () => {
@@ -23,12 +26,14 @@ describe('正しい設定', () => {
         break: 5,
         defaultPreset: 'focus',
         loop: 4,
+        mute: true,
         presets: { focus: { break: 8, work: 40 }, short: {} },
         work: 25,
       }),
     ).toEqual({
       config: {
         defaultPreset: 'focus',
+        mute: true,
         presets: new Map([
           ['focus', { break: 8, work: 40 }],
           ['short', {}],
@@ -43,7 +48,22 @@ describe('正しい設定', () => {
     const result = parse({ presets: { focus: { work: 40 } }, work: 25 });
 
     expect(result).toStrictEqual({
-      config: { presets: new Map([['focus', { work: 40 }]]), values: { work: 25 } },
+      config: {
+        mute: false,
+        presets: new Map([['focus', { work: 40 }]]),
+        values: { work: 25 },
+      },
+      kind: 'ok',
+    });
+  });
+
+  test.each([true, false])('mute: %sを読み取る', (mute) => {
+    expect(parse({ mute })).toMatchObject({ config: { mute }, kind: 'ok' });
+  });
+
+  test('defaultPresetとmuteを両方指定すると両方を読み取る', () => {
+    expect(parse({ defaultPreset: 'deep', mute: true })).toMatchObject({
+      config: { defaultPreset: 'deep', mute: true },
       kind: 'ok',
     });
   });
@@ -148,6 +168,16 @@ describe('不正な設定', () => {
   test('プリセットの範囲外の値をエラーにする', () => {
     expect(parse({ presets: { focus: { work: 2000 } } })).toEqual(
       invalid('presets.focus.work must be an integer from 1 to 1440.'),
+    );
+  });
+
+  test.each([['true'], [1], [0], [null], [[]]])('muteが%jならエラーにする', (value) => {
+    expect(parse({ mute: value })).toEqual(invalid('mute must be true or false.'));
+  });
+
+  test('プリセットにmuteを書くとエラーにする', () => {
+    expect(parse({ presets: { focus: { mute: true } } })).toEqual(
+      invalid('Unknown key "mute" in presets.focus.'),
     );
   });
 

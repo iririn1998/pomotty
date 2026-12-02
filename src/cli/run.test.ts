@@ -50,6 +50,8 @@ const MINUTE_MS = 60_000,
     '          Work-break repetitions (1-100, default: 3)',
     '  --final-break',
     '          Take a break after the last work session (default: finish after work)',
+    '  --mute',
+    '          Start with completion sounds muted (press m to toggle while running)',
     '  -p, --preset <name>',
     '          Use a preset (built-in: classic, deep, quick)',
     '  --config <path>',
@@ -330,6 +332,37 @@ describe('設定ファイルとプリセット', () => {
 
     expect(reads).toEqual([]);
     expect(result.elapsedMs).toBe(DEFAULT_WORK_DURATION_MS);
+  });
+
+  test.each([
+    { arguments_: ['--mute'], config: '{}', name: '--mute' },
+    { arguments_: [], config: '{"mute": true}', name: '設定ファイルのmute' },
+    {
+      arguments_: ['--mute'],
+      config: '{"mute": false}',
+      name: '--muteと設定ファイルのmute: false',
+    },
+  ])('$nameではミュートして開始し、完了音を再生しない', async ({ arguments_, config }) => {
+    const result = await runWithConfig(
+      [...arguments_, '--work', '1', '--break', '1', '--loop', '2'],
+      { [CONFIG_PATH]: config },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.elapsedMs).toBe(3 * MINUTE_MS);
+    expect(result.events.filter((event) => event.startsWith('play:'))).toEqual([]);
+    expect(result.events.slice(-2)).toEqual([
+      'shutdown:complete',
+      `schedule-exit:0:${COMPLETION_SHUTDOWN_DEADLINE_MS}`,
+    ]);
+  });
+
+  test('設定ファイルのmute: falseではミュートせずに開始する', async () => {
+    const result = await runWithConfig(['--work', '1', '--loop', '1'], {
+      [CONFIG_PATH]: '{"mute": false}',
+    });
+
+    expect(result.events).toContain('play:work:completion-notice');
   });
 
   test('--no-configでは標準の設定ファイルを読まない', async () => {
@@ -705,7 +738,7 @@ describe('残り時間の画面', () => {
     ).toBe(true);
     expect(output).toContain('\u001B[2K          ████      ██████ ██████\n');
     expect(output).toContain('\u001B[2K  0:01 elapsed       1%         1:00 total\n');
-    expect(output).toContain('\u001B[2K  [space] pause   [s] skip   [q] quit\n');
+    expect(output).toContain('\u001B[2K  [space] pause   [s] skip   [q] quit   [m] mute\n');
     expect(output).toContain('✅ Work complete.\n\u001B[2K  ☕ BREAK');
     expect(output).toContain('\u001B[15A\u001B[2K  🍅 WORK');
     expect(output).not.toContain('\u001B[31m');
@@ -745,7 +778,7 @@ describe('残り時間の画面', () => {
     );
 
     expect(output).toContain('\u001B[2K  🍅 WORK PAUSED               Cycle 1 / 1\n');
-    expect(output).toContain('\u001B[2K  [space] resume   [s] skip   [q] quit\n');
+    expect(output).toContain('\u001B[2K  [space] resume   [s] skip   [q] quit   [m] mute\n');
     expect(output).toContain('\u001B[2K  0:01 elapsed       1%         1:00 total\n');
     expect(output).toContain('✅ Work complete.');
   });
@@ -910,7 +943,7 @@ describe('残り時間の画面', () => {
 
     await expect(runCli(harness.parameters)).rejects.toThrow('stop');
     expect(stdout.output()).toContain(
-      '[q] quit\n\u001B[2K🍅 WORK  1/3\n\u001B[2K25:00 left · 0%\n',
+      '[m] mute\n\u001B[2K🍅 WORK  1/3\n\u001B[2K25:00 left · 0%\n',
     );
   });
 

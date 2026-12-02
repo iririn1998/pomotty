@@ -178,7 +178,7 @@ describe('残り時間の画面', () => {
       '  #3  ·················',
       '      work 25:00        break 5:00',
       '',
-      '  [space] pause   [s] skip   [q] quit',
+      '  [space] pause   [s] skip   [q] quit   [m] mute',
     ]);
     expect(clockOf(app)).toBe('25:00');
   });
@@ -286,7 +286,7 @@ describe('残り時間の画面', () => {
 
     await app.press('s', 's');
 
-    expect(frameOf(app).at(-1)).toBe('  [space] pause   [s] skip   [q] quit');
+    expect(frameOf(app).at(-1)).toBe('  [space] pause   [s] skip   [q] quit   [m] mute');
     expect(frameOf(app).filter((line) => line.endsWith('more'))).toEqual([]);
     // 飛ばした2フェーズの行が増え、画面が1行減る
     expect(app.terminal.lines()).toHaveLength(linesBefore + 2 - 1);
@@ -334,11 +334,11 @@ describe('端末幅', () => {
 
     expect(frameOf(app)[0]).toBe(firstLine);
 
-    // 一時停止・skip・フェーズ遷移を経ても、タイマー画面は一度も折り返さない
+    // 一時停止・skip・ミュート・フェーズ遷移を経ても、タイマー画面は一度も折り返さない
     await app.advance('0:30');
     await app.press('space');
     await app.advance('0:10');
-    await app.press('space', 's');
+    await app.press('m', 'space', 's');
     await app.advance('1:30');
 
     expect(app.terminal.wraps()).toBe(wrapsAtStart);
@@ -353,7 +353,7 @@ describe('端末幅', () => {
       '🍅 WORK  1/2',
       '0:45 left · 25%',
       '━━━━━━━━━──────────────────────────────',
-      '[sp]pause [s]skip [q]quit',
+      '[sp]pause [s]skip [q]quit [m]mute',
     ]);
 
     await app.press('space');
@@ -362,7 +362,7 @@ describe('端末幅', () => {
       '🍅 WORK PAUSED  1/2',
       '0:45 left · 25%',
       '━━━━━━━━━──────────────────────────────',
-      '[sp]resume [s]skip [q]quit',
+      '[sp]resume [s]skip [q]quit [m]mute',
     ]);
   });
 
@@ -391,7 +391,7 @@ describe('端末幅', () => {
     await app.resize(30);
 
     expect(app.terminal.lastLines(5)).toEqual([
-      '  [space] pause   [s] skip   [q] quit',
+      '  [space] pause   [s] skip   [q] quit   [m] mute',
       '🍅 WORK  1/2',
       '0:45 left · 25%',
       '━━━━━━━──────────────────────',
@@ -419,7 +419,7 @@ describe('一時停止', () => {
     await app.press('space');
 
     expect(frameOf(app)[0]).toBe('  🍅 WORK PAUSED               Cycle 1 / 2');
-    expect(frameOf(app).at(-1)).toBe('  [space] resume   [s] skip   [q] quit');
+    expect(frameOf(app).at(-1)).toBe('  [space] resume   [s] skip   [q] quit   [m] mute');
 
     await app.advance('30:00');
 
@@ -429,7 +429,7 @@ describe('一時停止', () => {
     await app.press('space');
 
     expect(frameOf(app)[0]).toBe('  🍅 WORK                      Cycle 1 / 2');
-    expect(frameOf(app).at(-1)).toBe('  [space] pause   [s] skip   [q] quit');
+    expect(frameOf(app).at(-1)).toBe('  [space] pause   [s] skip   [q] quit   [m] mute');
 
     await app.advance('0:39.750');
 
@@ -555,6 +555,146 @@ describe('skip', () => {
       '✅ Break complete.',
       '🎉 Pomodoro complete.',
     ]);
+  });
+});
+
+describe('ミュート', () => {
+  test('mでミュートすると見出しとキーの案内に示し、ミュート中に完了したフェーズでは音を鳴らさない', async () => {
+    const app = await startTimer();
+
+    await app.advance('0:10');
+    await app.press('m');
+
+    expect(frameOf(app)[0]).toBe('  🍅 WORK  🔇 MUTED            Cycle 1 / 2');
+    expect(frameOf(app).at(-1)).toBe('  [space] pause   [s] skip   [q] quit   [m] unmute');
+    // ミュートしてもタイマーは止まらない
+    expect(clockOf(app)).toBe('0:50');
+
+    await app.advance('0:50');
+
+    expect(app.terminal.lines()).toContain('✅ Work complete.');
+    expect(frameOf(app)[0]).toBe('  ☕ BREAK  🔇 MUTED           Cycle 1 / 2');
+    expect(playsOf(app)).toEqual([]);
+  });
+
+  test('もう一度mを押すとミュートを解除し、次の完了から音を鳴らす', async () => {
+    const app = await startTimer();
+
+    await app.press('m');
+    await app.advance('1:00');
+    await app.press('M');
+
+    expect(frameOf(app)[0]).toBe('  ☕ BREAK                     Cycle 1 / 2');
+    expect(frameOf(app).at(-1)).toBe('  [space] pause   [s] skip   [q] quit   [m] mute');
+
+    await app.advance('2:00');
+
+    expect(app.exitCode()).toBe(0);
+    expect(playsOf(app)).toEqual(['2:00.000 play:break', '3:00.000 play:work:completion-notice']);
+  });
+
+  test('--muteで開始すると最初からミュートし、最後の完了通知も鳴らさずに終える', async () => {
+    const app = await startTimer({ arguments_: [...SHORT, '--mute'] });
+
+    expect(frameOf(app)[0]).toBe('  🍅 WORK  🔇 MUTED            Cycle 1 / 2');
+
+    await app.advance('3:00');
+
+    expect(app.exitCode()).toBe(0);
+    expect(app.log()).toEqual([
+      '3:00.000 exit-code:0',
+      '3:00.000 shutdown:complete',
+      `3:00.000 schedule-exit:0:${COMPLETION_SHUTDOWN}`,
+    ]);
+    expect(app.terminal.lastLines(1)).toEqual(['🎉 Pomodoro complete.']);
+  });
+
+  test('--muteで開始しても、mでミュートを解除できる', async () => {
+    const app = await startTimer({ arguments_: [...SHORT, '--mute'] });
+
+    await app.press('m');
+
+    expect(frameOf(app)[0]).toBe('  🍅 WORK                      Cycle 1 / 2');
+
+    await app.advance('1:00');
+
+    expect(playsOf(app)).toEqual(['1:00.000 play:work']);
+  });
+
+  test('設定ファイルにmute: trueと書くと、ミュートして開始する', async () => {
+    const app = await startTimer({
+      overrides: {
+        configPath: '/config/pomotty/config.json',
+        readConfigFile: () => Promise.resolve('{"mute": true}'),
+      },
+    });
+
+    expect(frameOf(app)[0]).toBe('  🍅 WORK  🔇 MUTED            Cycle 1 / 2');
+
+    await app.advance('1:00');
+
+    expect(playsOf(app)).toEqual([]);
+  });
+
+  test('一時停止中もミュートを切り替えられ、見出しに両方を示す', async () => {
+    const app = await startTimer();
+
+    await app.advance('0:20');
+    await app.press('space', 'm');
+
+    expect(frameOf(app)[0]).toBe('  🍅 WORK PAUSED  🔇 MUTED     Cycle 1 / 2');
+    expect(frameOf(app).at(-1)).toBe('  [space] resume   [s] skip   [q] quit   [m] unmute');
+
+    await app.advance('1:00');
+
+    expect(clockOf(app)).toBe('0:40');
+  });
+
+  test('コンパクト表示ではアイコンでミュート中であることを示す', async () => {
+    const app = await startTimer({ columns: 40 });
+
+    await app.press('m');
+
+    expect(frameOf(app)[0]).toBe('🍅 WORK 🔇  1/2');
+    expect(frameOf(app).at(-1)).toBe('[sp]pause [s]skip [q]quit [m]unmute');
+  });
+
+  test('期限を過ぎたフェーズがあるときのmは、そのフェーズの音をミュート前の状態で鳴らしてから切り替える', async () => {
+    const app = await startTimer();
+
+    await app.advance('0:59.900');
+    app.stall('0:00.200');
+    await app.press('m');
+
+    expect(playsOf(app)).toEqual(['1:00.100 play:work']);
+    expect(frameOf(app)[0]).toBe('  ☕ BREAK  🔇 MUTED           Cycle 1 / 2');
+
+    await app.advance('1:00');
+
+    expect(playsOf(app)).toEqual(['1:00.100 play:work']);
+  });
+
+  test('期限を過ぎた最後の作業でmを押すと、切り替えより完了を優先して完了通知を鳴らす', async () => {
+    const app = await startTimer();
+
+    await app.advance('2:59.900');
+    app.stall('0:00.200');
+    await app.press('m');
+
+    expect(app.exitCode()).toBe(0);
+    expect(playsOf(app).at(-1)).toBe('3:00.100 play:work:completion-notice');
+    expect(app.terminal.lastLines(1)).toEqual(['🎉 Pomodoro complete.']);
+  });
+
+  test('標準入出力が端末でない場合も--muteで音を鳴らさず、mのキーは読まない', async () => {
+    const app = await startScenario({ arguments_: [...SHORT, '--mute'], interactive: false });
+
+    await app.press('enter', 'm');
+    await app.advance('3:00');
+
+    expect(app.exitCode()).toBe(0);
+    expect(playsOf(app)).toEqual([]);
+    expect(app.terminal.text()).not.toContain('MUTED');
   });
 });
 

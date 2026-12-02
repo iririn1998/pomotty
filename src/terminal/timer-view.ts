@@ -3,6 +3,7 @@ import type { TimerPhase, TimerSettings, TimerState } from '#src/timer/state.ts'
 import { cellWidth, lineWidth, truncateLine } from './frame-line.ts';
 import { formatClock, progressFor } from './clock.ts';
 import type { PhaseProgress } from './clock.ts';
+import { createKeyGuide } from './key-guide.ts';
 import { createTimeline } from './timeline.ts';
 
 /** タイマー画面の生成に必要な値です。 */
@@ -18,6 +19,9 @@ type TimerViewParameters = {
 
   /** 端末の列数です。取得できない場合は`undefined`または0を渡します。 */
   readonly columns?: number;
+
+  /** 完了音をミュートしているかを示します。省略時はミュートしていないものとして扱います。 */
+  readonly muted?: boolean;
 };
 
 /** 各レイアウトの生成に使う値です。 */
@@ -33,6 +37,9 @@ type LayoutParameters = {
 
   /** 各行に使えるセル幅です。 */
   readonly width: number;
+
+  /** 完了音をミュートしているかを示します。 */
+  readonly muted: boolean;
 };
 
 const BAR_WIDTH = 40,
@@ -72,23 +79,15 @@ const BAR_WIDTH = 40,
   PHASE_ICONS = { break: '☕', work: '🍅' } as const,
   PHASE_LABELS = { break: 'BREAK', work: 'WORK' } as const,
   PAUSED_LABEL = 'PAUSED',
-  /** 標準の画面に表示するキー操作の案内です。一時停止中はspaceの動作を再開と表示します。 */
-  KEY_GUIDES = {
-    paused: '[space] resume   [s] skip   [q] quit',
-    running: '[space] pause   [s] skip   [q] quit',
-  } as const,
-  /** コンパクト表示に表示するキー操作の案内です。 */
-  COMPACT_KEY_GUIDES = {
-    paused: '[sp]resume [s]skip [q]quit',
-    running: '[sp]pause [s]skip [q]quit',
-  } as const,
-  /** 一時停止中かでキー操作の案内を選びます。 */
-  keyGuideKind = (state: TimerState): 'paused' | 'running' => {
-    if (state.paused) {
-      return 'paused';
+  /** ミュート中に、標準の画面とコンパクト表示の見出しでフェーズ名の後に付ける表示です。 */
+  MUTED_BADGES = { compact: ' 🔇', full: '  🔇 MUTED' } as const,
+  /** ミュート中だけ`badge`を返します。 */
+  mutedBadge = (muted: boolean, badge: string): string => {
+    if (muted) {
+      return badge;
     }
 
-    return 'running';
+    return '';
   },
   /** 指定セル数の空白を返します。 */
   spaces = (cells: number): string => ' '.repeat(Math.max(NO_CELLS, cells)),
@@ -164,17 +163,31 @@ const BAR_WIDTH = 40,
 
     return PHASE_LABELS[phase];
   },
-  /** フェーズ名とサイクル番号をバーの幅の両端へ並べた見出し行です。 */
-  createHeader = (state: TimerState, settings: TimerSettings): FrameLine => {
+  /**
+   * フェーズ名とサイクル番号をバーの幅の両端へ並べた見出し行です。
+   *
+   * ミュート中はフェーズ名の後にミュート中であることを示します。
+   */
+  createHeader = (state: TimerState, settings: TimerSettings, muted: boolean): FrameLine => {
     const phase = phaseSegment(state),
+      badge = mutedBadge(muted, MUTED_BADGES.full),
       cycle = `Cycle ${state.cycle} / ${settings.loopCount}`,
-      gap = Math.max(MIN_GAP, BAR_WIDTH - cellWidth(phase.text) - cellWidth(cycle));
+      gap = Math.max(
+        MIN_GAP,
+        BAR_WIDTH - cellWidth(phase.text) - cellWidth(badge) - cellWidth(cycle),
+      );
 
-    return [{ text: INDENT }, phase, { text: `${spaces(gap)}${cycle}` }];
+    return [{ text: INDENT }, phase, { text: `${badge}${spaces(gap)}${cycle}` }];
   },
   /** 大きな数字、経過バー、サイクルのタイムライン、キー操作の案内を並べた標準の画面です。 */
-  createFullFrame = ({ progress, settings, state }: LayoutParameters): readonly FrameLine[] => [
-    createHeader(state, settings),
+  createFullFrame = ({
+    muted,
+    progress,
+    settings,
+    state,
+    width,
+  }: LayoutParameters): readonly FrameLine[] => [
+    createHeader(state, settings, muted),
     [],
     ...createBigClockLines(formatClock(progress.remainingSeconds), state.phase),
     [],
@@ -191,21 +204,31 @@ const BAR_WIDTH = 40,
     [],
     ...createTimeline(state, settings, progress.ratio),
     [],
-    [{ text: `${INDENT}${KEY_GUIDES[keyGuideKind(state)]}` }],
+    [
+      {
+        text: `${INDENT}${createKeyGuide({ muted, paused: state.paused }, 'full', width - cellWidth(INDENT))}`,
+      },
+    ],
   ],
   /** 大きな数字とタイムラインを省いた、狭い端末向けの画面です。 */
   createCompactFrame = ({
+    muted,
     progress,
     settings,
     state,
     width,
   }: LayoutParameters): readonly FrameLine[] => [
-    [phaseSegment(state), { text: `${spaces(MIN_GAP)}${state.cycle}/${settings.loopCount}` }],
+    [
+      phaseSegment(state),
+      {
+        text: `${mutedBadge(muted, MUTED_BADGES.compact)}${spaces(MIN_GAP)}${state.cycle}/${settings.loopCount}`,
+      },
+    ],
     [{ text: `${formatClock(progress.remainingSeconds)} left · ${progress.percent}%` }],
     createLineBar(progress.percent, Math.min(BAR_WIDTH, width), state.phase),
-    [{ text: COMPACT_KEY_GUIDES[keyGuideKind(state)] }],
+    [{ text: createKeyGuide({ muted, paused: state.paused }, 'compact', width) }],
   ],
-  /** 1行だけの画面です。 */
+  /** 1行だけの画面です。幅を優先し、ミュート中であることは表示しません。 */
   createMinimalFrame = ({ progress, settings, state }: LayoutParameters): readonly FrameLine[] => [
     [
       { text: minimalPhaseLabel(state), tone: state.phase },
@@ -218,9 +241,15 @@ const BAR_WIDTH = 40,
    * 各行は`max(1, columns - 1)`セル以内に収め、端末の自動折り返しに依存しません。
    * 標準の画面が収まらない場合はコンパクト表示、さらに狭い場合は1行表示にします。
    */
-  createTimerFrame = ({ state, now, settings, columns }: TimerViewParameters): FrameLine[] => {
+  createTimerFrame = ({
+    state,
+    now,
+    settings,
+    columns,
+    muted = false,
+  }: TimerViewParameters): FrameLine[] => {
     const width = Math.max(MIN_WIDTH, (columns || FALLBACK_COLUMNS) - RIGHT_MARGIN),
-      layout = { progress: progressFor(state, now, settings), settings, state, width },
+      layout = { muted, progress: progressFor(state, now, settings), settings, state, width },
       full = createFullFrame(layout);
 
     if (full.every((line) => lineWidth(line) <= width)) {

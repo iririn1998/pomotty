@@ -50,6 +50,14 @@ pomotty --final-break
 pomotty --loop=4 --final-break
 ```
 
+Add `--mute` to start with the notification sounds muted. You can also press `m`
+while the timer runs to mute or unmute at any time.
+
+```shell
+pomotty --mute
+pomotty -p deep --mute
+```
+
 Use `--preset` (or `-p`) to pick a named set of values. The three presets below are
 built in. When you combine a preset with options, the options take precedence. Run
 `--list-presets` to see all available presets.
@@ -76,6 +84,7 @@ and Linux, pomotty reads `$XDG_CONFIG_HOME/pomotty/config.json` (or
   "work": 25,
   "break": 5,
   "loop": 4,
+  "mute": false,
   "defaultPreset": "focus",
   "presets": {
     "focus": { "work": 40, "break": 8 },
@@ -88,7 +97,9 @@ The top-level `work`, `break`, and `loop` are your usual values and accept the s
 ranges as the options. Preset names in `presets` may use letters, digits, `-`, and `_`,
 up to 32 characters. Values omitted from a preset fall back to the top-level values,
 and a preset with the same name as a built-in one replaces it entirely. `defaultPreset`
-is the preset used when `--preset` is not given. Values take precedence in this order:
+is the preset used when `--preset` is not given. Set `mute` to `true` to always start
+muted, as with `--mute`; there is no option to turn it off, so press `m` while the timer
+runs to unmute. Values take precedence in this order:
 options, preset, top-level config values, then defaults. To help you catch typos,
 unknown keys and out-of-range values are errors (exit code 1).
 
@@ -115,13 +126,14 @@ and total time) and a timeline showing the work and break progress of each cycle
   #3  ·················
       work 25:00        break 5:00
 
-  [space] pause   [s] skip   [q] quit
+  [space] pause   [s] skip   [q] quit   [m] mute
 ```
 
-Work is shown in red and breaks in green. Set `NO_COLOR` to a non-empty value to
-disable colors. In narrow terminals, the timer switches to a compact view with only
-the remaining time, percentage, and bar, or to a single line, and the startup logo
-is replaced with a short title.
+While muted, `🔇 MUTED` appears next to the phase name. Work is shown in red and
+breaks in green. Set `NO_COLOR` to a non-empty value to disable colors. In narrow
+terminals, the timer switches to a compact view with only the remaining time,
+percentage, and bar, or to a single line, and the startup logo is replaced with a
+short title.
 
 While the timer runs, you can use these keys:
 
@@ -130,6 +142,7 @@ While the timer runs, you can use these keys:
 | `space`  | Pause or resume. Time does not pass while paused                                     |
 | `s`      | Skip the current phase. No sound plays, and skipped work is not counted as completed |
 | `q`      | Stop the timer and exit (exit code 0)                                                |
+| `m`      | Mute or unmute the notification sounds. The timer keeps running while muted          |
 | `Ctrl+C` | Stop the timer and exit (exit code 130)                                              |
 
 If the current phase has already reached its end time when you press a key, the
@@ -154,7 +167,9 @@ pomotty --version
 Different notification sounds play when work and break sessions end. Sound
 playback uses `afplay` on macOS, `paplay` or `aplay` on Linux, and PowerShell on
 Windows. If audio playback is unavailable, the timer falls back to different
-numbers of terminal bells for work and break notifications.
+numbers of terminal bells for work and break notifications. While muted (with
+`--mute`, `"mute": true`, or the `m` key), neither sounds nor terminal bells
+are played.
 Playback commands are resolved to absolute paths once at startup. On Linux, only
 absolute directories in `PATH` are searched, and commands under the working
 directory or `node_modules/.bin` are never used.

@@ -252,6 +252,7 @@ const CLI_ARGUMENTS_START_INDEX = 2,
       view = createProgressView({
         color,
         interactive,
+        muted: request.muted,
         onStop: (reason) => {
           requestShutdown(STOP_EXIT_CODES[reason], false);
         },
@@ -269,7 +270,9 @@ const CLI_ARGUMENTS_START_INDEX = 2,
           now,
           onPhaseCompleted: (phase, { final }) => {
             timerView.onPhaseCompleted(phase);
-            player.play(phase, { completionNotice: final });
+            if (!timerView.isMuted()) {
+              player.play(phase, { completionNotice: final });
+            }
           },
           onPhaseSkipped: timerView.onPhaseSkipped,
           onPhaseStarted: timerView.onPhaseStarted,

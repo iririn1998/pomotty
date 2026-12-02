@@ -32,6 +32,10 @@ const OPTIONS = [
       name: '--final-break',
     },
     {
+      description: 'Start with completion sounds muted (press m to toggle while running)',
+      name: '--mute',
+    },
+    {
       alias: '-p',
       description: `Use a preset (built-in: ${[...BUILTIN_PRESETS.keys()].join(', ')})`,
       name: '--preset',

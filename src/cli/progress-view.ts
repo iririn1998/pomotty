@@ -29,12 +29,29 @@ type TimerView = {
   /** キー操作で使う、実行中のタイマーを操作する処理を受け取ります。 */
   readonly bindControls?: (controls: TimerControls) => void;
 
+  /**
+   * 完了音をミュートしているなら`true`を返します。
+   *
+   * ミュート中は、完了音も再生できない場合のターミナルベルも鳴らしません。
+   * 残り時間の画面では`m`キーで切り替わります。
+   */
+  readonly isMuted: () => boolean;
+
   /** 監視していた入力とイベントを解除し、変更した端末の状態を元に戻します。 */
   readonly finish: () => void;
 };
 
 /** タイマーを止める理由です。キー操作、または端末を閉じたときなどのOSシグナルです。 */
-type StopReason = Exclude<TimerKey, 'skip' | 'toggle-pause'> | TerminationSignal;
+type StopReason = Exclude<TimerKey, 'skip' | 'toggle-mute' | 'toggle-pause'> | TerminationSignal;
+
+/** タイマー以外へ適用するキー操作です。 */
+type KeyActions = {
+  /** タイマーを止めます。 */
+  readonly stop: (reason: StopReason) => void;
+
+  /** 完了音のミュートを切り替えます。 */
+  readonly toggleMute: () => void;
+};
 
 /** タイマーの進行の表示を作成するときの値です。 */
 type ProgressViewParameters = {
@@ -47,6 +64,9 @@ type ProgressViewParameters = {
    * 省略時は標準入出力がどちらもTTYで、`TERM`が`dumb`でない場合に有効にします。
    */
   readonly interactive?: boolean;
+
+  /** 完了音をミュートして開始するかを示します。残り時間の画面では`m`キーで切り替え、見出しに表示します。 */
+  readonly muted: boolean;
 
   /**
    * タイマーを止めるときに呼び出す処理です。
@@ -102,14 +122,11 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
   /**
    * キー操作を実行中のタイマーへ適用します。
    *
-   * 終了操作では先に期限到達済みのフェーズを精算し、それでタイマーが完了した
-   * 場合は完了を優先して止めません。
+   * 終了とミュートの切り替えでは先に期限到達済みのフェーズを精算し、それで
+   * タイマーが完了した場合は完了を優先して操作を適用しません。精算した
+   * フェーズの完了音は、切り替える前のミュート状態に従います。
    */
-  applyTimerKey = (
-    key: TimerKey,
-    controls: TimerControls,
-    onStop: (reason: StopReason) => void,
-  ): void => {
+  applyTimerKey = (key: TimerKey, controls: TimerControls, actions: KeyActions): void => {
     if (key === 'toggle-pause') {
       controls.togglePause();
       return;
@@ -120,18 +137,26 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
       return;
     }
 
-    if (!controls.settle()) {
-      onStop(key);
+    if (controls.settle()) {
+      return;
     }
+
+    if (key === 'toggle-mute') {
+      actions.toggleMute();
+      return;
+    }
+
+    actions.stop(key);
   },
   /** 標準入出力がどちらも端末で、画面を描き直せるかを判定します。 */
   isInteractiveTerminal = (stdin: SelectionInput, stdout: OutputStream): boolean =>
     stdin.isTTY === true && stdout.isTTY === true && process.env.TERM !== 'dumb',
-  /** フェーズの開始と完了を1行ずつ出力する表示です。 */
-  createLineView = (write: WriteOutput): TimerView => ({
+  /** フェーズの開始と完了を1行ずつ出力する表示です。キー操作を受け付けないため、ミュートは切り替わりません。 */
+  createLineView = (write: WriteOutput, muted: boolean): TimerView => ({
     finish: () => {
       // 解除する入力やイベントはありません。
     },
+    isMuted: () => muted,
     onPhaseCompleted: (phase) => {
       write(createPhaseCompletedOutput(phase));
     },
@@ -146,11 +171,13 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
    * skipは画面を消してから1行で残し、次の画面をその下へ描画します。端末幅が
    * 変わった場合は、折り返された可能性のある旧画面を消さずに新しい画面を追記します。
    *
-   * 画面の表示中はカーソルを隠し、space、`s`、`q`、Ctrl+Cを操作として受け付けます。
+   * 画面の表示中はカーソルを隠し、space、`s`、`q`、`m`、Ctrl+Cを操作として受け付けます。
+   * `m`でミュートを切り替えると、次のtickを待たずに画面を描き直します。
    * SIGHUP、SIGINT、SIGTERMでも`onStop`を呼び、通常の終了処理で端末を元に戻します。
    */
   createInteractiveView = ({
     color,
+    muted: initiallyMuted,
     onStop,
     processEvents,
     settings,
@@ -161,7 +188,8 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
     const renderer = createInlineRenderer(write),
       guard = createTerminalGuard({ onSignal: onStop, processEvents, terminal, write });
     let controls: TimerControls | undefined,
-      latest: { readonly now: number; readonly state: TimerState } | undefined;
+      latest: { readonly now: number; readonly state: TimerState } | undefined,
+      muted = initiallyMuted;
 
     const draw = (): void => {
         if (latest === undefined) {
@@ -172,6 +200,7 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
         renderer.render(
           createTimerFrame({
             columns: terminal.columns,
+            muted,
             now: latest.now,
             settings,
             state: latest.state,
@@ -182,11 +211,18 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
         renderer.release();
         draw();
       },
+      actions: KeyActions = {
+        stop: onStop,
+        toggleMute: () => {
+          muted = !muted;
+          draw();
+        },
+      },
       stopWatchingKeys = watchTimerKeys({
         input: stdin,
         onKey: (key) => {
           if (controls !== undefined) {
-            applyTimerKey(key, controls, onStop);
+            applyTimerKey(key, controls, actions);
           }
         },
       });
@@ -202,6 +238,7 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
         terminal.off?.('resize', handleResize);
         guard.release();
       },
+      isMuted: () => muted,
       onPhaseCompleted: (phase) => {
         renderer.log(createPhaseCompletedOutput(phase));
       },
@@ -226,6 +263,7 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
   createProgressView = ({
     color = isColorEnabled(process.env),
     interactive,
+    muted,
     onStop,
     processEvents = process,
     settings,
@@ -234,11 +272,12 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
     write,
   }: ProgressViewParameters): TimerView => {
     if (!(interactive ?? isInteractiveTerminal(stdin, stdout))) {
-      return createLineView(write);
+      return createLineView(write, muted);
     }
 
     return createInteractiveView({
       color,
+      muted,
       onStop,
       processEvents,
       settings,

@@ -15,6 +15,7 @@ const MINUTE_MS = 60_000,
   frameFor = ({
     columns = 80,
     cycle = 1,
+    muted = false,
     paused = false,
     phase = 'work',
     remainingMs,
@@ -22,6 +23,7 @@ const MINUTE_MS = 60_000,
   }: {
     readonly columns?: number;
     readonly cycle?: number;
+    readonly muted?: boolean;
     readonly paused?: boolean;
     readonly phase?: TimerPhase;
     readonly remainingMs: number;
@@ -29,6 +31,7 @@ const MINUTE_MS = 60_000,
   }): string[] =>
     createTimerFrame({
       columns,
+      muted,
       now: NOW,
       settings,
       state: {
@@ -60,7 +63,7 @@ describe('標準の画面', () => {
       '  #3  ··············· ·····',
       '      work 15:00      break 5:00',
       '',
-      '  [space] pause   [s] skip   [q] quit',
+      '  [space] pause   [s] skip   [q] quit   [m] mute',
     ]);
   });
 
@@ -100,7 +103,7 @@ describe('標準の画面', () => {
       '      ⋮ 11 more',
       '      work 2:00:00       break 10:00',
       '',
-      '  [space] pause   [s] skip   [q] quit',
+      '  [space] pause   [s] skip   [q] quit   [m] mute',
     ]);
   });
 
@@ -137,11 +140,32 @@ describe('標準の画面', () => {
   });
 
   test('すべての行を端末幅より1セル狭く収める', () => {
-    for (const columns of [44, 50, 80]) {
-      for (const line of frameFor({ columns, cycle: 2, remainingMs: 8 * MINUTE_MS })) {
-        expect(cellWidth(line)).toBeLessThanOrEqual(columns - 1);
+    for (const columns of [43, 44, 48, 49, 51, 52, 80]) {
+      for (const muted of [false, true]) {
+        for (const paused of [false, true]) {
+          for (const line of frameFor({
+            columns,
+            cycle: 2,
+            muted,
+            paused,
+            remainingMs: 8 * MINUTE_MS,
+          })) {
+            expect(cellWidth(line)).toBeLessThanOrEqual(columns - 1);
+          }
+        }
       }
     }
+  });
+
+  test('ミュートの案内が収まらない幅では、ミュートの案内だけを省く', () => {
+    // ミュートの案内を含めると48セルのため、49列（使えるのは48セル）から表示できる
+    const frame = frameFor({ columns: 48, remainingMs: 8 * MINUTE_MS });
+
+    expect(frame[0]).toBe('  🍅 WORK                      Cycle 1 / 3');
+    expect(frame.at(-1)).toBe('  [space] pause   [s] skip   [q] quit');
+    expect(frameFor({ columns: 49, remainingMs: 8 * MINUTE_MS }).at(-1)).toBe(
+      '  [space] pause   [s] skip   [q] quit   [m] mute',
+    );
   });
 });
 
@@ -151,7 +175,7 @@ describe('一時停止中の画面', () => {
 
     expect(frame[0]).toBe('  🍅 WORK PAUSED               Cycle 2 / 3');
     expect(frame[2]).toBe('          ██████    ██  ██ ██████');
-    expect(frame.at(-1)).toBe('  [space] resume   [s] skip   [q] quit');
+    expect(frame.at(-1)).toBe('  [space] resume   [s] skip   [q] quit   [m] mute');
   });
 
   test('コンパクト表示と1行表示でも一時停止を示す', () => {
@@ -159,10 +183,55 @@ describe('一時停止中の画面', () => {
       '🍅 WORK PAUSED  1/3',
       '1:00 left · 93%',
       '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━───',
-      '[sp]resume [s]skip [q]quit',
+      '[sp]resume [s]skip [q]quit [m]mute',
     ]);
     expect(frameFor({ columns: 18, paused: true, remainingMs: MINUTE_MS })).toEqual([
       'PAUSED 1:00 1/3',
+    ]);
+  });
+});
+
+describe('ミュート中の画面', () => {
+  test('見出しにミュート中であることを示し、キー操作の案内をミュートの解除にする', () => {
+    const frame = frameFor({ cycle: 2, muted: true, remainingMs: 8 * MINUTE_MS + 42_000 });
+
+    expect(frame[0]).toBe('  🍅 WORK  🔇 MUTED            Cycle 2 / 3');
+    expect(frame[2]).toBe('          ██████    ██  ██ ██████');
+    expect(frame.at(-1)).toBe('  [space] pause   [s] skip   [q] quit   [m] unmute');
+  });
+
+  test('一時停止中もミュート中であることを示す', () => {
+    const frame = frameFor({ muted: true, paused: true, phase: 'break', remainingMs: MINUTE_MS });
+
+    expect(frame[0]).toBe('  ☕ BREAK PAUSED  🔇 MUTED    Cycle 1 / 3');
+    expect(frame.at(-1)).toBe('  [space] resume   [s] skip   [q] quit   [m] unmute');
+  });
+
+  test('43列の端末でもミュート中の見出しは標準の画面に収まる', () => {
+    const frame = frameFor({ columns: 43, muted: true, paused: true, remainingMs: MINUTE_MS });
+
+    expect(frame[0]).toBe('  🍅 WORK PAUSED  🔇 MUTED     Cycle 1 / 3');
+    expect(frame.at(-1)).toBe('  [space] resume   [s] skip   [q] quit');
+  });
+
+  test('コンパクト表示でミュートの案内が収まらない幅では、ミュートの案内だけを省く', () => {
+    expect(frameFor({ columns: 30, muted: true, remainingMs: MINUTE_MS })).toEqual([
+      '🍅 WORK 🔇  1/3',
+      '1:00 left · 93%',
+      '━━━━━━━━━━━━━━━━━━━━━━━━━━───',
+      '[sp]pause [s]skip [q]quit',
+    ]);
+  });
+
+  test('コンパクト表示ではアイコンだけで示し、1行表示では示さない', () => {
+    expect(frameFor({ columns: 40, muted: true, remainingMs: MINUTE_MS })).toEqual([
+      '🍅 WORK 🔇  1/3',
+      '1:00 left · 93%',
+      '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━───',
+      '[sp]pause [s]skip [q]quit [m]unmute',
+    ]);
+    expect(frameFor({ columns: 18, muted: true, remainingMs: MINUTE_MS })).toEqual([
+      'WORK 1:00 1/3',
     ]);
   });
 });
@@ -173,7 +242,7 @@ describe('狭い端末の画面', () => {
       '🍅 WORK  2/3',
       '8:42 left · 42%',
       '━━━━━━━━━━━━━━━━───────────────────────',
-      '[sp]pause [s]skip [q]quit',
+      '[sp]pause [s]skip [q]quit [m]mute',
     ]);
   });
 

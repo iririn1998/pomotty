@@ -199,6 +199,7 @@ export default defineConfig({
       files: [
         'src/terminal/clock.ts',
         'src/terminal/frame-line.ts',
+        'src/terminal/key-guide.ts',
         'src/terminal/timeline.ts',
         'src/terminal/timer-view.ts',
       ],
