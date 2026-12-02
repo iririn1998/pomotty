@@ -1,7 +1,9 @@
 import { confirmWorkStart } from './input.ts';
 import type { SelectionKey, SelectionTerminal } from './input.ts';
 import { describe, expect, test, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
+import type { ProcessEvents, TerminationSignal } from './terminal-guard.ts';
 
 type FakeInput = PassThrough & {
   readonly isRaw: boolean;
@@ -267,5 +269,135 @@ describe('実際のストリームを使う開始確認', () => {
     controller.abort();
 
     expect(await confirmWith(createInput(false), controller.signal).confirmation).toBe(false);
+  });
+});
+
+/** 登録と解除を、その時点のraw modeとあわせて記録する偽のプロセスを作成します。 */
+const createProcessEvents = (
+    input: FakeInput,
+  ): ProcessEvents & {
+    readonly emit: (event: string) => void;
+    readonly history: readonly string[];
+    readonly listenerCount: () => number;
+  } => {
+    const emitter = new EventEmitter(),
+      history: string[] = [];
+
+    return {
+      emit: (event) => {
+        emitter.emit(event);
+      },
+      history,
+      listenerCount: () =>
+        emitter.eventNames().reduce((count, event) => count + emitter.listenerCount(event), 0),
+      off: (event, listener) => {
+        history.push(`off:${event}:raw=${input.isRaw}`);
+        return emitter.off(event, listener);
+      },
+      on: (event, listener) => {
+        history.push(`on:${event}:raw=${input.isRaw}`);
+        return emitter.on(event, listener);
+      },
+    };
+  },
+  /** シグナルを捕捉する設定で開始確認を始めます。 */
+  confirmCatchingSignals = (
+    input: FakeInput,
+    { onSignal = true }: { readonly onSignal?: boolean } = {},
+  ): {
+    readonly confirmation: Promise<boolean>;
+    readonly processEvents: ReturnType<typeof createProcessEvents>;
+    readonly signals: readonly TerminationSignal[];
+    readonly writes: readonly string[];
+  } => {
+    const processEvents = createProcessEvents(input),
+      signals: TerminationSignal[] = [],
+      writes: string[] = [];
+
+    return {
+      confirmation: confirmWorkStart({
+        input,
+        onSignal: onSignal
+          ? (signal): void => {
+              signals.push(signal);
+            }
+          : undefined,
+        processEvents,
+        write: (output) => {
+          writes.push(output);
+        },
+      }),
+      processEvents,
+      signals,
+      writes,
+    };
+  };
+
+describe('raw modeの間のシグナル', () => {
+  test.each(['SIGHUP', 'SIGINT', 'SIGTERM'] as const)(
+    '%sを受け取ると確定前の終端としてfalseを返し、raw modeを戻してonSignalへ渡す',
+    async (signal) => {
+      const input = createInput(true),
+        { confirmation, processEvents, signals, writes } = confirmCatchingSignals(input);
+
+      processEvents.emit(signal);
+
+      expect(await confirmation).toBe(false);
+      expect(signals).toEqual([signal]);
+      expect(writes).toEqual([MENU_WITH_YES_SELECTED, '\n']);
+      expect(input.rawModes).toEqual([true, false]);
+      expect(processEvents.listenerCount()).toBe(0);
+    },
+  );
+
+  test('raw modeにする前から、raw modeを戻した後までシグナルを捕捉する', async () => {
+    const input = createInput(true),
+      { confirmation, processEvents, signals } = confirmCatchingSignals(input);
+
+    input.write('\r');
+
+    expect(await confirmation).toBe(true);
+    expect(input.rawModes).toEqual([true, false]);
+    expect(processEvents.history).toEqual([
+      'on:SIGHUP:raw=false',
+      'on:SIGINT:raw=false',
+      'on:SIGTERM:raw=false',
+      'off:SIGHUP:raw=false',
+      'off:SIGINT:raw=false',
+      'off:SIGTERM:raw=false',
+    ]);
+
+    processEvents.emit('SIGHUP');
+
+    expect(signals).toEqual([]);
+  });
+
+  test.each([
+    {
+      name: 'onSignalを指定しない場合',
+      onSignal: false,
+      prepare: (): FakeInput => createInput(true),
+    },
+    { name: '非TTY', onSignal: true, prepare: (): FakeInput => createInput(false) },
+    {
+      name: '既にraw modeの入力',
+      onSignal: true,
+      prepare: (): FakeInput => {
+        const input = createInput(true);
+
+        input.setRawMode(true);
+        return input;
+      },
+    },
+  ])('$nameではシグナルを捕捉しない', async ({ onSignal, prepare }) => {
+    const input = prepare(),
+      { confirmation, processEvents } = confirmCatchingSignals(input, { onSignal });
+
+    expect(processEvents.history).toEqual([]);
+
+    input.write('\r');
+
+    expect(await confirmation).toBe(true);
+    expect(processEvents.history).toEqual([]);
   });
 });

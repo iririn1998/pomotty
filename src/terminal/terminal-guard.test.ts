@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { mkdtempSync, openSync, closeSync, readFileSync, rmSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import type { ProcessEvents, TerminalGuard, TerminationSignal } from './terminal-guard.ts';
-import { createTerminalGuard } from './terminal-guard.ts';
+import { createTerminalGuard, watchTerminationSignals } from './terminal-guard.ts';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -249,5 +249,31 @@ describe('ターミナルのタイトル', () => {
     });
 
     expect(written).toBe(RESTORE_TITLE);
+  });
+});
+
+describe('終了シグナルの捕捉', () => {
+  test('SIGHUP、SIGINT、SIGTERMを既定の終了の代わりにonSignalへ渡し、解除後は渡さない', () => {
+    const processEvents = createProcessEvents(),
+      signals: TerminationSignal[] = [],
+      stopWatching = watchTerminationSignals({
+        onSignal: (signal) => {
+          signals.push(signal);
+        },
+        processEvents,
+      });
+
+    processEvents.emit('SIGINT');
+    processEvents.emit('SIGHUP');
+    processEvents.emit('SIGTERM');
+    stopWatching();
+    stopWatching();
+    processEvents.emit('SIGHUP');
+
+    expect(signals).toEqual(['SIGINT', 'SIGHUP', 'SIGTERM']);
+
+    for (const event of ['exit', 'SIGHUP', 'SIGINT', 'SIGTERM']) {
+      expect(processEvents.listenerCount(event)).toBe(0);
+    }
   });
 });

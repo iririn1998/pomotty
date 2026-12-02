@@ -598,6 +598,51 @@ test('開始確認中に標準出力がEPIPEになると確認を中断し、サ
   ]);
 });
 
+test.each([
+  { exitCode: 129, signal: 'SIGHUP' },
+  { exitCode: 130, signal: 'SIGINT' },
+  { exitCode: 143, signal: 'SIGTERM' },
+] as const)(
+  '開始確認中に$signalを受け取ると確認を中断し、サマリなしで終了コード$exitCodeとする',
+  async ({ exitCode, signal }) => {
+    const harness = createHarness([], {
+      confirmStart: ({ onSignal, signal: abortSignal }) =>
+        new Promise((resolve) => {
+          abortSignal.addEventListener('abort', () => {
+            resolve(false);
+          });
+          onSignal(signal);
+        }),
+    });
+
+    expect(await runCli(harness.parameters)).toBe(exitCode);
+    expect(harness.stdout.output()).toBe(`${LOGO}\n`);
+    expect(harness.events).toEqual([
+      'create-sound-player',
+      `set-exit-code:${exitCode}`,
+      'shutdown:abort',
+      `schedule-exit:${exitCode}:${SHUTDOWN_DEADLINE_MS}`,
+    ]);
+  },
+);
+
+test('開始確認には、シグナルを登録するプロセスとして渡されたprocessEventsを渡す', async () => {
+  const processEvents = new EventEmitter();
+  let received: ConfirmStartParameters | undefined;
+
+  await runCli(
+    createHarness([], {
+      confirmStart: (parameters) => {
+        received = parameters;
+        return Promise.resolve(false);
+      },
+      processEvents,
+    }).parameters,
+  );
+
+  expect(received?.processEvents).toBe(processEvents);
+});
+
 test('完了後の標準出力のエラーは決定済みの終了コードを変更しない', async () => {
   const harness = createHarness(['--loop', '1']);
 

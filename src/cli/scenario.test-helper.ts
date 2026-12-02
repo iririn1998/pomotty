@@ -399,8 +399,7 @@ const START_TIME = Date.UTC(2026, 0, 1),
             exitCode: await runCli({
               arguments_,
               color,
-              confirmStart: ({ signal, write }) =>
-                confirmWorkStart({ input: stdin, signal, write }),
+              confirmStart: (parameters) => confirmWorkStart({ ...parameters, input: stdin }),
               createDesktopNotifier: () => desktopNotifier,
               createSoundPlayer: () => soundPlayer,
               interactive,

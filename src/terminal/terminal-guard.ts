@@ -34,11 +34,17 @@ type TerminalGuard = {
   readonly release: () => void;
 };
 
-/** 端末の状態を管理するときの値です。 */
-type TerminalGuardParameters = {
+/** 終了シグナルを捕捉するときの値です。 */
+type WatchTerminationSignalsParameters = {
   /** シグナルを受け取ったときに呼び出す処理です。 */
   readonly onSignal: (signal: TerminationSignal) => void;
 
+  /** シグナルのイベントを登録するプロセスです。 */
+  readonly processEvents: ProcessEvents;
+};
+
+/** 端末の状態を管理するときの値です。 */
+type TerminalGuardParameters = WatchTerminationSignalsParameters & {
   /** 終了とシグナルのイベントを登録するプロセスです。 */
   readonly processEvents: ProcessEvents;
 
@@ -109,12 +115,46 @@ const HIDE_CURSOR = '\u001B[?25l',
       }
     },
   /**
+   * SIGHUP、SIGINT、SIGTERMのリスナーを登録し、既定動作で即座に終了する代わりに
+   * `onSignal`を呼び出します。
+   *
+   * Node.jsの既定動作では、SIGINTとSIGTERMはraw modeなどの端末の設定を戻してから
+   * 終了しますが、SIGHUPは戻さずに終了します。端末の設定を変更している間は
+   * シグナルを捕捉し、通常の終了処理で元に戻せるようにします。
+   * 戻り値の処理でリスナーを解除します。2回目以降は何もしません。
+   */
+  watchTerminationSignals = ({
+    onSignal,
+    processEvents,
+  }: WatchTerminationSignalsParameters): (() => void) => {
+    const handlers = TERMINATION_SIGNALS.map((signal) => {
+      const handler = (): void => {
+        onSignal(signal);
+      };
+
+      processEvents.on(signal, handler);
+      return [signal, handler] as const;
+    });
+    let stopped = false;
+
+    return () => {
+      if (stopped) {
+        return;
+      }
+
+      stopped = true;
+
+      for (const [signal, handler] of handlers) {
+        processEvents.off(signal, handler);
+      }
+    };
+  },
+  /**
    * 画面の表示中に変更した端末の状態を管理します。
    *
-   * 作成時にSIGHUP、SIGINT、SIGTERMのリスナーを登録し、既定動作で即座に
-   * 終了する代わりに`onSignal`を呼び出して、通常の終了処理で端末を戻せる
-   * ようにします。カーソルを隠すかタイトルを設定してから解除するまでの間は、
-   * `exit`イベントでも同期的に元に戻します。
+   * 作成時に`watchTerminationSignals`でSIGHUP、SIGINT、SIGTERMを捕捉し、
+   * 通常の終了処理で端末を戻せるようにします。カーソルを隠すかタイトルを
+   * 設定してから解除するまでの間は、`exit`イベントでも同期的に元に戻します。
    */
   createTerminalGuard = ({
     onSignal,
@@ -141,14 +181,7 @@ const HIDE_CURSOR = '\u001B[?25l',
         exitHookRegistered = true;
         processEvents.on('exit', restoreSync);
       },
-      signalHandlers = TERMINATION_SIGNALS.map((signal) => {
-        const handler = (): void => {
-          onSignal(signal);
-        };
-
-        processEvents.on(signal, handler);
-        return [signal, handler] as const;
-      });
+      stopWatchingSignals = watchTerminationSignals({ onSignal, processEvents });
 
     return {
       hideCursor: () => {
@@ -166,10 +199,7 @@ const HIDE_CURSOR = '\u001B[?25l',
         }
 
         released = true;
-
-        for (const [signal, handler] of signalHandlers) {
-          processEvents.off(signal, handler);
-        }
+        stopWatchingSignals();
 
         if (exitHookRegistered) {
           write(restoreSequence(changedState()));
@@ -192,5 +222,5 @@ const HIDE_CURSOR = '\u001B[?25l',
     };
   };
 
-export { createTerminalGuard };
+export { createTerminalGuard, watchTerminationSignals };
 export type { ProcessEvents, TerminalGuard, TerminationSignal };

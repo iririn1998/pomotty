@@ -156,6 +156,31 @@ describe('開始確認', () => {
     expect(app.exitCode()).toBe(0);
     expect(app.terminal.lastLines(1)).toEqual(['⏹️ Work was not started.']);
   });
+
+  test.each([
+    { exitCode: 129, signal: 'SIGHUP' },
+    { exitCode: 130, signal: 'SIGINT' },
+    { exitCode: 143, signal: 'SIGTERM' },
+  ] as const)(
+    '確認中に$signalを受け取るとraw modeを戻し、タイマーを開始せず終了コード$exitCodeで終える',
+    async ({ exitCode, signal }) => {
+      const app = await startScenario({ arguments_: SHORT });
+
+      await app.signal(signal);
+
+      expect(app.exitCode()).toBe(exitCode);
+      expect(app.log()).toEqual([
+        `0:00.000 exit-code:${exitCode}`,
+        '0:00.000 shutdown:abort',
+        `0:00.000 schedule-exit:${exitCode}:${SHUTDOWN}`,
+      ]);
+      expect(app.rawModes()).toEqual([true, false]);
+      expect(app.processListenerCount()).toBe(0);
+      // 確認の最終行を改行で終え、サマリは表示しない
+      expect(app.terminal.raw().endsWith('❯ Yes\n  No\n')).toBe(true);
+      expect(app.terminal.text()).not.toContain('Work was not started.');
+    },
+  );
 });
 
 describe('残り時間の画面', () => {

@@ -1,6 +1,8 @@
 import { on } from 'node:events';
 import process from 'node:process';
 import { emitKeypressEvents } from 'node:readline';
+import type { ProcessEvents, TerminationSignal } from './terminal-guard.ts';
+import { watchTerminationSignals } from './terminal-guard.ts';
 
 /** 選択操作に必要なキー情報です。 */
 type SelectionKey = {
@@ -42,6 +44,12 @@ type SelectionInput = NodeJS.ReadableStream & {
 type SelectionTerminalParameters = {
   /** キー入力を読み取るストリームです。 */
   readonly input?: SelectionInput;
+
+  /** 指定すると、raw modeの間のSIGHUP、SIGINT、SIGTERMを確定前の終端として扱い、ここへ渡します。 */
+  readonly onSignal?: (signal: TerminationSignal) => void;
+
+  /** シグナルのイベントを登録するプロセスです。省略時は`process`です。 */
+  readonly processEvents?: ProcessEvents;
 
   /** 確認を打ち切るシグナルです。中断時は確定前の終端として扱います。 */
   readonly signal?: AbortSignal;
@@ -97,9 +105,13 @@ const CHOICES = ['Yes', 'No'] as const,
    *
    * stdinの`end`または`close`、あるいは`signal`の中断でキー入力の待機を
    * 終えるため、確定前にstdinが終端してもPromiseが未解決のまま残りません。
+   * `onSignal`を指定すると、raw modeの間はSIGHUP、SIGINT、SIGTERMも確定前の終端とします。
+   * Node.jsはSIGHUPの既定動作ではraw modeを戻さずに終了するため、`restore`を経由させます。
    */
   createSelectionTerminal = ({
     input = process.stdin,
+    onSignal,
+    processEvents = process,
     signal,
     write = (output) => {
       process.stdout.write(output);
@@ -114,7 +126,8 @@ const CHOICES = ['Yes', 'No'] as const,
       stopListening = (): void => {
         void keypressEvents.return?.();
       };
-    let restored = false;
+    let restored = false,
+      stopWatchingSignals: (() => void) | undefined;
 
     signal?.addEventListener('abort', stopListening, { once: true });
 
@@ -123,6 +136,16 @@ const CHOICES = ['Yes', 'No'] as const,
     }
 
     if (supportsRawMode && !rawModeWasEnabled) {
+      if (onSignal !== undefined) {
+        stopWatchingSignals = watchTerminationSignals({
+          onSignal: (caught) => {
+            stopListening();
+            onSignal(caught);
+          },
+          processEvents,
+        });
+      }
+
       input.setRawMode?.(true);
     }
 
@@ -152,6 +175,8 @@ const CHOICES = ['Yes', 'No'] as const,
         if (supportsRawMode && !rawModeWasEnabled) {
           input.setRawMode?.(false);
         }
+
+        stopWatchingSignals?.();
 
         if (!inputWasFlowing) {
           input.pause();
@@ -237,7 +262,7 @@ const CHOICES = ['Yes', 'No'] as const,
    * 上下キーとEnter、または`y`/`n`/`Esc`でYesかNoを選び、作業を開始するか確認します。
    *
    * Yesでは確認の表示を消して`true`を返します。
-   * No、Ctrl+C、確定前のstdin終端、`signal`の中断では`false`を返します。
+   * No、Ctrl+C、確定前のstdin終端、`signal`の中断、捕捉したシグナルでは`false`を返します。
    * 初回描画を含むすべての出力を`try`内で行い、失敗しても端末状態を復元します。
    */
   confirmWorkStart = async ({

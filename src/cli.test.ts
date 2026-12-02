@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { VERSION } from '#src/cli/constants.ts';
 
 type CliProcessResult = {
@@ -25,10 +26,106 @@ type CliProcessOptions = {
   readonly configHome?: string;
 };
 
+/** 端末の入力の扱いを決めるローカルフラグです。 */
+type InputFlags = {
+  readonly ECHO: boolean;
+  readonly ICANON: boolean;
+  readonly ISIG: boolean;
+};
+
+/** 疑似端末でCLIを起動し、シグナルで終了させた結果です。 */
+type PseudoTerminalResult = {
+  /** CLIの終了後の端末の入力設定です。 */
+  readonly after: InputFlags;
+
+  /** CLIの起動前の端末の入力設定です。 */
+  readonly before: InputFlags;
+
+  /** シグナルを送る直前の端末の入力設定です。 */
+  readonly during: InputFlags;
+
+  /** 終了コードです。シグナルで強制終了された場合は負のシグナル番号、時間切れは`null`です。 */
+  readonly exitCode: number | null;
+
+  /** CLIが端末へ書き込んだ内容です。 */
+  readonly output: string;
+
+  /** 終了後の端末属性が、起動前とすべて一致するかを示します。 */
+  readonly restored: boolean;
+};
+
 let temporaryDirectory = '';
 
 const CLI_PATH = fileURLToPath(new URL('cli.ts', import.meta.url)),
+  PSEUDO_TERMINAL_HELPER_PATH = fileURLToPath(
+    new URL('pseudo-terminal.test-helper.py', import.meta.url),
+  ),
   PROCESS_TIMEOUT_MS = 10_000,
+  /**
+   * Python 3の実行ファイルの絶対パスを返します。
+   *
+   * CLIには再生コマンドを探索できない空のPATHを渡すため、PATHから探すのは
+   * ここだけにして、疑似端末の補助スクリプトは絶対パスで起動します。
+   */
+  resolvePython = async (): Promise<string> => {
+    try {
+      const { stdout } = await promisify(execFile)('python3', [
+        '-c',
+        'import sys; print(sys.executable)',
+      ]);
+
+      return stdout.trim();
+    } catch (error) {
+      throw new Error('疑似端末のテストにはpython3が必要です。', { cause: error });
+    }
+  },
+  /**
+   * 疑似端末を標準入出力としてCLIを起動し、`waitFor`が表示されたら`signal`を送ります。
+   *
+   * 実際の端末の入力設定（termios）がCLIの終了後に戻っているかを確かめるため、
+   * 疑似端末を開いたまま終了後の属性を調べる補助スクリプトを使います。
+   */
+  runCliInPseudoTerminal = (
+    python: string,
+    arguments_: readonly string[],
+    { signal, waitFor }: { readonly signal: NodeJS.Signals; readonly waitFor: string },
+  ): Promise<PseudoTerminalResult> =>
+    new Promise((resolve, reject) => {
+      const configHome = path.join(temporaryDirectory, 'empty'),
+        child = spawn(
+          python,
+          [PSEUDO_TERMINAL_HELPER_PATH, waitFor, signal, process.execPath, CLI_PATH, ...arguments_],
+          {
+            env: { ...process.env, APPDATA: configHome, PATH: '', XDG_CONFIG_HOME: configHome },
+            stdio: ['ignore', 'pipe', 'pipe'],
+          },
+        ),
+        timer = setTimeout(() => {
+          child.kill('SIGKILL');
+          reject(new Error('疑似端末の補助スクリプトが終了しませんでした。'));
+        }, PROCESS_TIMEOUT_MS);
+      let stderr = '',
+        stdout = '';
+
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => {
+        stdout += chunk;
+      });
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk: string) => {
+        stderr += chunk;
+      });
+      child.on('error', reject);
+      child.on('close', (exitCode) => {
+        clearTimeout(timer);
+
+        if (exitCode === 0) {
+          resolve(JSON.parse(stdout) as PseudoTerminalResult);
+        } else {
+          reject(new Error(`疑似端末の補助スクリプトが失敗しました: ${stderr}`));
+        }
+      });
+    }),
   /**
    * 実際のNode.jsでCLIを起動し、終了を待ちます。
    *
@@ -178,4 +275,34 @@ test('--configで指定したファイルが不正なら終了コード1で終�
   expect(result.exitCode).toBe(1);
   expect(result.stderr).toMatch(/^Error: Invalid config file ".+": Unknown key "wrok"\.\n$/u);
   expect(result.stdout).toBe('');
+});
+
+// Windowsには疑似端末とtermiosがないため、POSIXの環境だけで確かめます。
+describe.skipIf(process.platform === 'win32')('疑似端末', () => {
+  let python = '';
+
+  beforeAll(async () => {
+    python = await resolvePython();
+  });
+
+  test.each([
+    { exitCode: 129, signal: 'SIGHUP' },
+    { exitCode: 130, signal: 'SIGINT' },
+    { exitCode: 143, signal: 'SIGTERM' },
+  ] as const)(
+    '開始確認中に$signalを受けると、端末の入力設定を起動前へ戻して終了コード$exitCodeで終える',
+    async ({ exitCode, signal }) => {
+      const result = await runCliInPseudoTerminal(python, [], {
+        signal,
+        waitFor: 'Start working?',
+      });
+
+      expect(result.output).toContain('Start working?');
+      // 確認中はraw modeで、入力した文字を表示せずに1文字ずつ読み取る
+      expect(result.during).toEqual({ ECHO: false, ICANON: false, ISIG: false });
+      expect(result.after).toEqual({ ECHO: true, ICANON: true, ISIG: true });
+      expect(result.restored).toBe(true);
+      expect(result.exitCode).toBe(exitCode);
+    },
+  );
 });
