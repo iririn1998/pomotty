@@ -2,6 +2,8 @@
 
 English | [日本語](./README.ja.md)
 
+[![npm](https://img.shields.io/npm/v/pomotty)](https://www.npmjs.com/package/pomotty)
+
 A Pomodoro timer for the terminal, available on Node.js `>=22.18.0`.
 
 ```shell
@@ -14,6 +16,11 @@ To install it globally, run:
 npm install --global pomotty
 pomotty
 ```
+
+The badge above shows the latest version on npm. Features marked with a version,
+such as "v1.3.0 and later", are not available in earlier versions: their options
+fail with `Unknown option`, and their config keys are rejected as unknown keys. To
+check the installed version, run `pomotty --version`.
 
 Run `pomotty` to display the start menu. Press `y` (or select `Yes` with the up
 and down arrow keys and press Enter) to start 3 cycles of 25 minutes of work and
@@ -50,28 +57,29 @@ pomotty --final-break
 pomotty --loop=4 --final-break
 ```
 
-Add `--mute` to start with the notification sounds muted. You can also press `m`
-while the timer runs to mute or unmute at any time.
+In v1.3.0 and later, add `--mute` to start with the notification sounds muted. You
+can also press `m` while the timer runs to mute or unmute at any time.
 
 ```shell
 pomotty --mute
 pomotty -p deep --mute
 ```
 
-Add `--notify` to show a desktop notification when each work or break session
-ends. Each notification tells you what comes next, such as the length of the break
-or the next cycle, and the last one tells you that the whole Pomodoro is complete.
-Muting only silences the sounds, so notifications still appear while muted.
+In v1.3.0 and later, add `--notify` to show a desktop notification when each work
+or break session ends. Each notification tells you what comes next, such as the
+length of the break or the next cycle, and the last one tells you that the whole
+Pomodoro is complete. Muting only silences the sounds, so notifications still
+appear while muted.
 
 ```shell
 pomotty --notify
 pomotty -p deep --notify --mute
 ```
 
-While the timer runs, the terminal tab or window title shows the remaining time,
-such as `🍅 12:34 · Work 2/3` (`☕` during breaks, `⏸️` while paused), so you can
-check the timer from another tab. The original title is restored when the timer
-ends. Add `--no-title` to leave the title unchanged.
+In v1.3.0 and later, while the timer runs, the terminal tab or window title shows
+the remaining time, such as `🍅 12:34 · Work 2/3` (`☕` during breaks, `⏸️` while
+paused), so you can check the timer from another tab. The original title is
+restored when the timer ends. Add `--no-title` to leave the title unchanged.
 
 ```shell
 pomotty --no-title
@@ -118,8 +126,9 @@ The top-level `work`, `break`, and `loop` are your usual values and accept the s
 ranges as the options. Preset names in `presets` may use letters, digits, `-`, and `_`,
 up to 32 characters. Values omitted from a preset fall back to the top-level values,
 and a preset with the same name as a built-in one replaces it entirely. `defaultPreset`
-is the preset used when `--preset` is not given. Set `mute` to `true` to always start
-muted, as with `--mute`; there is no option to turn it off, so press `m` while the timer
+is the preset used when `--preset` is not given. The `mute`, `notify`, and `title`
+keys are available in v1.3.0 and later. Set `mute` to `true` to always start muted,
+as with `--mute`; there is no option to turn it off, so press `m` while the timer
 runs to unmute. Set `notify` to `true` to always show desktop notifications, as with
 `--notify`. Set `title` to `false` to always leave the terminal title unchanged, as
 with `--no-title`. Values take precedence in this order:
@@ -160,13 +169,13 @@ short title.
 
 While the timer runs, you can use these keys:
 
-| Key      | Action                                                                               |
-| -------- | ------------------------------------------------------------------------------------ |
-| `space`  | Pause or resume. Time does not pass while paused                                     |
-| `s`      | Skip the current phase. No sound plays, and skipped work is not counted as completed |
-| `q`      | Stop the timer and exit (exit code 0)                                                |
-| `m`      | Mute or unmute the notification sounds. The timer keeps running while muted          |
-| `Ctrl+C` | Stop the timer and exit (exit code 130)                                              |
+| Key      | Action                                                                                         |
+| -------- | ---------------------------------------------------------------------------------------------- |
+| `space`  | Pause or resume. Time does not pass while paused                                               |
+| `s`      | Skip the current phase. No sound plays, and skipped work is not counted as completed           |
+| `q`      | Stop the timer and exit (exit code 0)                                                          |
+| `m`      | Mute or unmute the notification sounds. The timer keeps running while muted (v1.3.0 and later) |
+| `Ctrl+C` | Stop the timer and exit (exit code 130)                                                        |
 
 If the current phase has already reached its end time when you press a key, the
 phase is completed first and the key then applies to the next phase. On `SIGTERM`

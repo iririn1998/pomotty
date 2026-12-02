@@ -16,6 +16,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Fetch all branches and history to check that the tag is on main.
+          fetch-depth: 0
 
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -30,6 +33,18 @@ jobs:
           # .npmrc that stops npm from performing the OIDC exchange.
           node-version: 24.x
           cache: pnpm
+
+      # A tag on a commit outside the default branch would publish a version
+      # that the branch never gets, so the next version bump would collide
+      # with the existing tag.
+      - name: Verify tag is on the default branch
+        run: |
+          if ! git merge-base --is-ancestor HEAD "origin/$DEFAULT_BRANCH"; then
+            echo "::error::Tag $GITHUB_REF_NAME points to a commit that is not on $DEFAULT_BRANCH. Merge the version bump into $DEFAULT_BRANCH before tagging."
+            exit 1
+          fi
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
       - name: Verify tag matches package version
         run: |

@@ -72,19 +72,44 @@ a child process.
 ## Releasing
 
 Releases are published by the [Release workflow](./.github/workflows/release.yml)
-when a `v*` tag is pushed. It checks that the tag matches the `package.json`
-version, publishes the package to npm, and creates a GitHub release with the
-same version, so npm and GitHub releases always stay in sync. Do not run
-`pnpm publish` locally.
+when a `v*` tag is pushed. It checks that the tag points to a commit on `main`
+and matches the `package.json` version, publishes the package to npm, and
+creates a GitHub release with the same version, so npm and GitHub releases
+always stay in sync. Do not run `pnpm publish` locally.
 
-Commit your changes first, then bump the version with `pnpm version patch`,
-`pnpm version minor`, or `pnpm version major` according to the changes. These
-commands create a Git commit and a `v<version>` tag. Push both:
+`main` can only be updated through pull requests, so merge the version bump into
+`main` with a pull request first, then tag `main`. Running `pnpm version patch`
+and `git push --follow-tags` on `main` gets only the push to `main` rejected,
+leaving behind a tag that points to a commit outside `main`.
 
-```shell
-pnpm version patch
-git push --follow-tags
-```
+1. Create a branch from the latest `main` and bump the version with
+   `pnpm version patch`, `pnpm version minor`, or `pnpm version major`
+   according to the changes. Bump the minor version when adding features. Pass
+   `--no-git-tag-version` so that no tag is created yet.
+
+   ```shell
+   git switch main
+   git pull --ff-only
+   git switch --create release/v1.3.0
+   pnpm version minor --no-git-tag-version
+   git commit --all --message "chore: release v1.3.0"
+   git push --set-upstream origin release/v1.3.0
+   ```
+
+2. Open a pull request and merge it into `main`.
+3. Tag the merged `main` with `v<version>` and push the tag.
+
+   ```shell
+   git switch main
+   git pull --ff-only
+   version="v$(node -p 'require("./package.json").version')"
+   git tag --annotate "$version" --message "$version"
+   git push origin "$version"
+   ```
+
+When the README describes a feature that is not on npm yet, mark it with the next
+version that includes it, such as "v1.3.0 and later". When bumping the version,
+check that README.md and README.ja.md use the version being released.
 
 The Release workflow runs linting and formatting checks before publishing, and
 creating the package runs `pnpm check` (type check, build, and tests) through
