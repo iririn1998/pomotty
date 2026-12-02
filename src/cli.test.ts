@@ -99,6 +99,14 @@ test('開始確認中にstdinが閉じると、作業を開始せず終了コー
   expect(result.stderr).toBe('');
 });
 
+test('--notifyでは通知コマンドを解決してから開始確認を表示し、作業を開始せずに終えても通知しない', async () => {
+  const result = await runCliProcess(['--notify']);
+
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout.endsWith('⏹️ Work was not started.\n')).toBe(true);
+  expect(result.stderr).toBe('');
+});
+
 test('非TTYではstdinのEnterで作業を開始し、stdoutが閉じていれば終了コード0で終える', async () => {
   // 最短1分のタイマーを開始した後、stdoutのEPIPEでタイマーを待たずに終了する。
   const result = await runCliProcess(['--work', '1', '--break', '1', '--loop', '1'], {

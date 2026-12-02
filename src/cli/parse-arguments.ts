@@ -16,6 +16,9 @@ type TimerCliArguments = {
   /** `--mute`で完了音をミュートして開始するかを示します。 */
   readonly mute: boolean;
 
+  /** `--notify`でフェーズ完了時にデスクトップ通知を表示するかを示します。 */
+  readonly notify: boolean;
+
   /** CLIで指定した作業時間、休憩時間、繰り返し回数です。指定しない項目はキーを持ちません。 */
   readonly overrides: PartialTimerValues;
 
@@ -45,7 +48,7 @@ type NumericOption = '--break' | '--work' | '--loop';
 type ValueOption = NumericOption | '--config' | '--preset';
 
 /** 値を受け取らないCLIオプションです。 */
-type FlagOption = '--final-break' | '--list-presets' | '--mute' | '--no-config';
+type FlagOption = '--final-break' | '--list-presets' | '--mute' | '--no-config' | '--notify';
 
 /** CLI引数1個から取り出したオプション名と値です。 */
 type OptionArgument = {
@@ -61,6 +64,7 @@ type ParsedValues = {
   listPresets: boolean;
   mute: boolean;
   noConfig: boolean;
+  notify: boolean;
   overrides: Partial<Record<TimerValueKey, number>>;
   preset?: string;
 };
@@ -81,6 +85,7 @@ const ARGUMENT_INDEX_INCREMENT = 1,
     '--list-presets',
     '--mute',
     '--no-config',
+    '--notify',
   ],
   /** 値を受け取るオプションの名前と、その正式名です。 */
   VALUE_OPTIONS: ReadonlyMap<string, ValueOption> = new Map([
@@ -217,10 +222,11 @@ const ARGUMENT_INDEX_INCREMENT = 1,
         Object.keys(parsed.overrides).length > NO_OVERRIDES ||
         typeof parsed.preset === 'string' ||
         parsed.finalBreak ||
-        parsed.mute
+        parsed.mute ||
+        parsed.notify
       ) {
         return createError(
-          '--list-presets cannot be combined with --work, --break, --loop, --preset, --final-break, or --mute.',
+          '--list-presets cannot be combined with --work, --break, --loop, --preset, --final-break, --mute, or --notify.',
         );
       }
 
@@ -233,6 +239,7 @@ const ARGUMENT_INDEX_INCREMENT = 1,
         finalBreak: parsed.finalBreak,
         kind: 'run',
         mute: parsed.mute,
+        notify: parsed.notify,
         overrides: parsed.overrides,
         preset: parsed.preset,
       };
@@ -243,12 +250,13 @@ const ARGUMENT_INDEX_INCREMENT = 1,
       finalBreak: parsed.finalBreak,
       kind: 'run',
       mute: parsed.mute,
+      notify: parsed.notify,
       overrides: parsed.overrides,
     };
   },
   /**
    * CLI引数から作業時間、休憩時間、繰り返し回数、最後の休憩の有無、ミュートの有無、
-   * プリセット、設定ファイルの指定を解析します。
+   * デスクトップ通知の有無、プリセット、設定ファイルの指定を解析します。
    */
   parseCliArguments = (arguments_: readonly string[]): ParseCliArgumentsResult => {
     if (arguments_.some((argument) => isHelpOption(argument))) {
@@ -265,6 +273,7 @@ const ARGUMENT_INDEX_INCREMENT = 1,
         listPresets: false,
         mute: false,
         noConfig: false,
+        notify: false,
         overrides: {},
       };
 
@@ -289,6 +298,8 @@ const ARGUMENT_INDEX_INCREMENT = 1,
           parsed.listPresets = true;
         } else if (flagOption === '--mute') {
           parsed.mute = true;
+        } else if (flagOption === '--notify') {
+          parsed.notify = true;
         } else {
           parsed.noConfig = true;
         }

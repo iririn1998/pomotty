@@ -1,7 +1,7 @@
 {
   "name": "pomotty",
   "version": "1.2.2",
-  "description": "An interactive terminal Pomodoro timer with configurable work and break sessions and sound notifications.",
+  "description": "An interactive terminal Pomodoro timer with configurable work and break sessions, sound notifications, and optional desktop notifications.",
   "keywords": [
     "cli",
     "pomodoro",

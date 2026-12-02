@@ -123,9 +123,12 @@ export default defineConfig({
       files: [
         'src/cli.ts',
         'src/cli/run.ts',
+        'src/notification/completion-notifier.ts',
+        'src/notification/desktop.ts',
         'src/notification/operation.ts',
         'src/notification/sound.ts',
         'src/platform/commands.ts',
+        'src/platform/notifier-commands.ts',
         'src/cli/progress-view.ts',
         'src/terminal/inline-renderer.ts',
         'src/terminal/input.ts',

@@ -1,4 +1,5 @@
 import { createVirtualTerminal } from '#src/terminal/virtual-terminal.test-helper.ts';
+import type { DesktopNotifier } from '#src/notification/desktop.ts';
 import type { RunCliParameters } from './run.ts';
 import type { SoundPlayer } from '#src/notification/sound.ts';
 import type { TerminationSignal } from '#src/terminal/terminal-guard.ts';
@@ -64,9 +65,10 @@ type Scenario = {
   readonly elapsedMs: () => number;
 
   /**
-   * 再生、終了コードの設定、終了処理などの外部への作用を、発生時刻付きで返します。
+   * 再生、通知、終了コードの設定、終了処理などの外部への作用を、発生時刻付きで返します。
    *
    * 各要素は`'15:00.000 play:work'`のように`壁時計の経過時間 作用`の形式です。
+   * デスクトップ通知は`'25:00.000 notify:🍅 Work complete'`のように見出しを記録します。
    */
   readonly log: () => readonly string[];
 
@@ -321,6 +323,15 @@ const START_TIME = Date.UTC(2026, 0, 1),
           return Promise.resolve();
         },
       },
+      desktopNotifier: DesktopNotifier = {
+        notify: ({ title }, { completionNotice = false } = {}) => {
+          record(`notify:${title}${completionNotice ? ':completion-notice' : ''}`);
+        },
+        shutdown: ({ complete }) => {
+          record(`notifier-shutdown:${complete ? 'complete' : 'abort'}`);
+          return Promise.resolve();
+        },
+      },
       /** アプリが次の待機を始めたとき、または終了したときに呼び出します。 */
       notifyActivity = (): void => {
         const waiter = activityWaiter;
@@ -388,6 +399,7 @@ const START_TIME = Date.UTC(2026, 0, 1),
               color,
               confirmStart: ({ signal, write }) =>
                 confirmWorkStart({ input: stdin, signal, write }),
+              createDesktopNotifier: () => desktopNotifier,
               createSoundPlayer: () => soundPlayer,
               interactive,
               now: () => START_TIME + elapsedMs(),

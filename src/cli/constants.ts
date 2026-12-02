@@ -36,6 +36,10 @@ const OPTIONS = [
       name: '--mute',
     },
     {
+      description: 'Show a desktop notification when each phase ends',
+      name: '--notify',
+    },
+    {
       alias: '-p',
       description: `Use a preset (built-in: ${[...BUILTIN_PRESETS.keys()].join(', ')})`,
       name: '--preset',

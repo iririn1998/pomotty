@@ -34,7 +34,10 @@ const SHORT = ['--work', '1', '--break', '1', '--loop', '2'],
       ?.trim(),
   /** 再生した完了音だけを返します。 */
   playsOf = (app: Scenario): readonly string[] =>
-    app.log().filter((entry) => entry.includes(' play:'));
+    app.log().filter((entry) => entry.includes(' play:')),
+  /** 表示したデスクトップ通知だけを返します。 */
+  notificationsOf = (app: Scenario): readonly string[] =>
+    app.log().filter((entry) => entry.includes(' notify:'));
 
 describe('開始確認', () => {
   test('起動直後はロゴとYesを選択した確認を表示し、時間が経ってもタイマーを開始しない', async () => {
@@ -695,6 +698,63 @@ describe('ミュート', () => {
     expect(app.exitCode()).toBe(0);
     expect(playsOf(app)).toEqual([]);
     expect(app.terminal.text()).not.toContain('MUTED');
+  });
+});
+
+describe('デスクトップ通知', () => {
+  test('--notifyでは自然終了したフェーズだけを通知し、skipしたフェーズは通知しない', async () => {
+    const app = await startTimer({ arguments_: [...SHORT_WITH_FINAL_BREAK, '--notify'] });
+
+    await app.advance('1:00');
+    await app.press('s');
+    await app.advance('0:30');
+    await app.press('s');
+    await app.advance('1:00');
+
+    expect(app.exitCode()).toBe(0);
+    expect(notificationsOf(app)).toEqual([
+      '1:00.000 notify:🍅 Work complete',
+      '2:30.000 notify:🎉 Pomodoro complete:completion-notice',
+    ]);
+    expect(app.log().slice(-4)).toEqual([
+      '2:30.000 exit-code:0',
+      '2:30.000 shutdown:complete',
+      '2:30.000 notifier-shutdown:complete',
+      `2:30.000 schedule-exit:0:${COMPLETION_SHUTDOWN}`,
+    ]);
+  });
+
+  test('mでミュートしても通知は続け、qで止めると通知処理も中断する', async () => {
+    const app = await startTimer({ arguments_: [...SHORT, '--notify'] });
+
+    await app.press('m');
+    await app.advance('1:00');
+
+    expect(playsOf(app)).toEqual([]);
+    expect(notificationsOf(app)).toEqual(['1:00.000 notify:🍅 Work complete']);
+
+    await app.press('q');
+
+    expect(app.exitCode()).toBe(0);
+    expect(app.log().slice(-3)).toEqual([
+      '1:00.000 shutdown:abort',
+      '1:00.000 notifier-shutdown:abort',
+      `1:00.000 schedule-exit:0:${SHUTDOWN}`,
+    ]);
+  });
+
+  test('標準入出力が端末でない場合も--notifyで通知する', async () => {
+    const app = await startScenario({ arguments_: [...SHORT, '--notify'], interactive: false });
+
+    await app.press('enter');
+    await app.advance('3:00');
+
+    expect(app.exitCode()).toBe(0);
+    expect(notificationsOf(app)).toEqual([
+      '1:00.000 notify:🍅 Work complete',
+      '2:00.000 notify:☕ Break over',
+      '3:00.000 notify:🎉 Pomodoro complete:completion-notice',
+    ]);
   });
 });
 

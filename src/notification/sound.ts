@@ -1,22 +1,10 @@
-import type { Operation, OperationTracker, SpawnChild } from './operation.ts';
+import type { CommandCandidate, Operation, OperationTracker, SpawnChild } from './operation.ts';
+import { createOperationTracker, runCandidates } from './operation.ts';
 import type { PlayerCommands } from '#src/platform/commands.ts';
 import type { TimerPhase } from '#src/timer/state.ts';
 import { createDiagnosticWriter } from '#src/diagnostics/writer.ts';
-import { createOperationTracker } from './operation.ts';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
-
-/** 実行する音声コマンドと引数です。 */
-type SoundCommand = {
-  /** 起動時に解決済みのコマンドの絶対パスです。 */
-  readonly commandPath: string;
-
-  /** コマンドへ渡す引数です。 */
-  readonly commandArguments: readonly string[];
-
-  /** コマンド固有の環境変数です。 */
-  readonly env?: NodeJS.ProcessEnv;
-};
 
 /** 完了音の再生要求に付ける情報です。 */
 type PlayOptions = {
@@ -76,8 +64,8 @@ const FALLBACK_SOUNDS = { break: '\u0007\u0007', work: '\u0007' } as const,
     commands: PlayerCommands,
     soundFile: string,
     environment: NodeJS.ProcessEnv,
-  ): readonly SoundCommand[] => {
-    const candidates: SoundCommand[] = [];
+  ): readonly CommandCandidate[] => {
+    const candidates: CommandCandidate[] = [];
 
     for (const commandPath of [commands.afplay, commands.paplay, commands.aplay]) {
       if (commandPath !== undefined) {
@@ -99,25 +87,10 @@ const FALLBACK_SOUNDS = { break: '\u0007\u0007', work: '\u0007' } as const,
   runSoundCommands = async (
     operation: Operation,
     tracker: OperationTracker,
-    candidates: readonly SoundCommand[],
+    candidates: readonly CommandCandidate[],
     fallback: () => void,
   ): Promise<void> => {
-    for (const candidate of candidates) {
-      // 前の候補が失敗した場合だけ次の候補を試すため、順番に待機します。
-      // oxlint-disable-next-line no-await-in-loop
-      const result = await tracker.runChild(
-        operation,
-        candidate.commandPath,
-        candidate.commandArguments,
-        { env: candidate.env },
-      );
-
-      if (result !== 'failure' || tracker.isOperationCancelled(operation)) {
-        return;
-      }
-    }
-
-    if (!tracker.isOperationCancelled(operation)) {
+    if ((await runCandidates(tracker, operation, candidates)) === 'failure') {
       fallback();
     }
   },

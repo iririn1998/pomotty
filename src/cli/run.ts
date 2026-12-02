@@ -1,3 +1,7 @@
+import type {
+  CompletionNotifier,
+  CompletionNotifierFactories,
+} from '#src/notification/completion-notifier.ts';
 import { MILLISECONDS_PER_MINUTE, runPomodoroTimer } from '#src/timer/timer.ts';
 import type { Now, Sleep } from '#src/timer/timer.ts';
 import type { OutputStream, WriteOutput } from '#src/terminal/output.ts';
@@ -6,9 +10,9 @@ import { createStandardOutput, isBrokenPipe } from '#src/terminal/output.ts';
 import { OPTIONS } from '#src/cli/constants.ts';
 import type { ReadConfigFile } from '#src/cli/request.ts';
 import type { SelectionInput } from '#src/terminal/input.ts';
-import type { SoundPlayer } from '#src/notification/sound.ts';
 import { confirmWorkStart } from '#src/terminal/input.ts';
 import { createCliOutput } from '#src/terminal/render.ts';
+import { createCompletionNotifier } from '#src/notification/completion-notifier.ts';
 import { createDiagnosticWriter } from '#src/diagnostics/writer.ts';
 import { createProgressView } from '#src/cli/progress-view.ts';
 import process from 'node:process';
@@ -27,7 +31,7 @@ type ConfirmStartParameters = {
 };
 
 /** CLI実行時に差し替えられる処理を定義します。 */
-type RunCliParameters = {
+type RunCliParameters = CompletionNotifierFactories & {
   /** Node.jsとスクリプトのパスを除いたCLI引数です。 */
   readonly arguments_?: readonly string[];
 
@@ -39,14 +43,6 @@ type RunCliParameters = {
 
   /** 作業開始を確認する処理です。 */
   readonly confirmStart?: (parameters: ConfirmStartParameters) => Promise<boolean>;
-
-  /**
-   * 完了音の再生処理を作成します。
-   *
-   * 引数検証に成功した後、端末を初期化する前に1回だけ呼び出すため、
-   * 再生コマンドの絶対パスはこの時点で解決して保持します。
-   */
-  readonly createSoundPlayer: () => SoundPlayer;
 
   /** 現在時刻を返す処理です。 */
   readonly now?: Now;
@@ -158,6 +154,7 @@ const CLI_ARGUMENTS_START_INDEX = 2,
     arguments_ = process.argv.slice(CLI_ARGUMENTS_START_INDEX),
     configPath,
     confirmStart = confirmWorkStart,
+    createDesktopNotifier,
     createSoundPlayer,
     now,
     scheduleExit = scheduleProcessExit,
@@ -183,15 +180,15 @@ const CLI_ARGUMENTS_START_INDEX = 2,
     }
 
     const controller = new AbortController();
-    let shutdownExitCode: number | undefined,
-      soundPlayer: SoundPlayer | undefined,
+    let notifier: CompletionNotifier | undefined,
+      shutdownExitCode: number | undefined,
       view: TimerView | undefined;
 
     /**
      * 終了処理を1回だけ開始します。
      *
      * 最初の呼び出しで終了コードを固定し、確認待ちとタイマーを中断して、
-     * 再生中の子プロセスへ終了要求を送ります。親プロセスは期限に達すると
+     * 再生中・通知中の子プロセスへ終了要求を送ります。親プロセスは期限に達すると
      * 強制終了するため、終了しない子プロセスがあっても残り続けません。
      */
     const requestShutdown = (exitCode: number, complete: boolean): number => {
@@ -202,7 +199,7 @@ const CLI_ARGUMENTS_START_INDEX = 2,
         shutdownExitCode = exitCode;
         setExitCode(exitCode);
         controller.abort();
-        void soundPlayer?.shutdown({ complete });
+        void notifier?.shutdown({ complete });
 
         if (complete) {
           scheduleExit(exitCode, COMPLETION_SHUTDOWN_DEADLINE_MS);
@@ -217,7 +214,12 @@ const CLI_ARGUMENTS_START_INDEX = 2,
       }, stdout);
 
     try {
-      soundPlayer = createSoundPlayer();
+      notifier = createCompletionNotifier({
+        createDesktopNotifier,
+        createSoundPlayer,
+        desktop: request.notify,
+        values: request.values,
+      });
       writeOutput(
         createCliOutput({
           columns: (stdout ?? process.stdout).columns,
@@ -241,7 +243,7 @@ const CLI_ARGUMENTS_START_INDEX = 2,
         return requestShutdown(SUCCESS_EXIT_CODE, false);
       }
 
-      const player = soundPlayer,
+      const completionNotifier = notifier,
         settings = {
           breakDurationMs: request.values.break * MILLISECONDS_PER_MINUTE,
           finalBreak: request.finalBreak,
@@ -268,11 +270,9 @@ const CLI_ARGUMENTS_START_INDEX = 2,
           ...settings,
           bindControls: timerView.bindControls,
           now,
-          onPhaseCompleted: (phase, { final }) => {
+          onPhaseCompleted: (phase, completion) => {
             timerView.onPhaseCompleted(phase);
-            if (!timerView.isMuted()) {
-              player.play(phase, { completionNotice: final });
-            }
+            completionNotifier.phaseCompleted(phase, completion, { muted: timerView.isMuted() });
           },
           onPhaseSkipped: timerView.onPhaseSkipped,
           onPhaseStarted: timerView.onPhaseStarted,

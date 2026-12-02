@@ -1,9 +1,11 @@
+import { createDesktopNotifier } from '#src/notification/desktop.ts';
 import { createDiagnosticWriter } from '#src/diagnostics/writer.ts';
 import { createSoundPlayer } from '#src/notification/sound.ts';
 import { escapeDiagnostic } from '#src/diagnostics/escape.ts';
 import os from 'node:os';
 import process from 'node:process';
 import { resolveDefaultConfigPath } from '#src/config/path.ts';
+import { resolveNotifierCommands } from '#src/platform/notifier-commands.ts';
 import { resolvePlayerCommands } from '#src/platform/commands.ts';
 import { runCli } from '#src/cli/run.ts';
 
@@ -55,6 +57,7 @@ try {
       homeDirectory: homeDirectory(),
       platform: process.platform,
     }),
+    createDesktopNotifier: () => createDesktopNotifier({ commands: resolveNotifierCommands() }),
     createSoundPlayer: () =>
       createSoundPlayer({ commands: resolvePlayerCommands(), soundDirectory: SOUND_DIRECTORY }),
   });

@@ -134,6 +134,30 @@ test('既定では最後のサイクルの休憩を実行せず、最後の作�
   });
 });
 
+test('完了したフェーズが属するサイクルの番号を通知する', async () => {
+  const clock = createFakeClock(),
+    completions: string[] = [];
+
+  await runPomodoroTimer({
+    breakDurationMs: CUSTOM_BREAK_DURATION_MS,
+    finalBreak: true,
+    loopCount: 2,
+    now: clock.now,
+    onPhaseCompleted: (phase, completion) => {
+      completions.push(`${phase}:${JSON.stringify(completion)}`);
+    },
+    sleep: clock.sleep,
+    workDurationMs: CUSTOM_WORK_DURATION_MS,
+  });
+
+  expect(completions).toEqual([
+    'work:{"cycle":1,"final":false}',
+    'break:{"cycle":1,"final":false}',
+    'work:{"cycle":2,"final":false}',
+    'break:{"cycle":2,"final":true}',
+  ]);
+});
+
 test('スリープ復帰後は現在のフェーズを1回だけ完了し、次のフェーズを復帰時刻から開始する', async () => {
   // 1秒後に1時間のスリープが発生する。作業2秒・休憩1秒の全フェーズ分を超えるが、
   // 遡って複数フェーズを完了させず、作業だけを完了して休憩を全量で開始する。

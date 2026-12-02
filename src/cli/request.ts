@@ -1,7 +1,9 @@
 import { OPTIONS, VERSION } from './constants.ts';
 import { listPresets, resolveTimerValues } from '#src/config/resolve.ts';
 import { loadConfig, readConfigFileIfExists } from '#src/config/load.ts';
+import type { Config } from '#src/config/parse.ts';
 import type { ReadConfigFile } from '#src/config/load.ts';
+import type { TimerCliArguments } from './parse-arguments.ts';
 import type { TimerValues } from '#src/config/values.ts';
 import { createCliOutput } from '#src/terminal/render.ts';
 import { formatPresetList } from './list-presets.ts';
@@ -13,7 +15,8 @@ import { parseCliArguments } from './parse-arguments.ts';
  * - `print`: `output`を表示して終了します。
  * - `error`: `message`を標準エラー出力へ書き、`exitCode`で終了します。
  * - `run`: `values`でタイマーを実行します。`finalBreak`は最後の作業の後にも休憩するか、
- *   `muted`は完了音をミュートして開始するかを示します。
+ *   `muted`は完了音をミュートして開始するか、`notify`はフェーズ完了時にデスクトップ通知を
+ *   表示するかを示します。
  */
 type CliRequest =
   | { readonly kind: 'print'; readonly output: string }
@@ -22,6 +25,7 @@ type CliRequest =
       readonly finalBreak: boolean;
       readonly kind: 'run';
       readonly muted: boolean;
+      readonly notify: boolean;
       readonly values: TimerValues;
     };
 
@@ -42,11 +46,27 @@ const CONFIG_ERROR_EXIT_CODE = 1,
   /** CLI引数が不正なときの終了コードです。 */
   USAGE_ERROR_EXIT_CODE = 2,
   /**
+   * タイマーを実行する要求を作ります。
+   *
+   * ミュートは`--mute`と設定ファイルの`mute`のどちらかで、デスクトップ通知は`--notify`と
+   * 設定ファイルの`notify`のどちらかで有効にします。
+   */
+  createRunRequest = (
+    parsedArguments: TimerCliArguments,
+    config: Config,
+    values: TimerValues,
+  ): CliRequest => ({
+    finalBreak: parsedArguments.finalBreak,
+    kind: 'run',
+    muted: parsedArguments.mute || config.mute,
+    notify: parsedArguments.notify || config.notify,
+    values,
+  }),
+  /**
    * CLI引数を解析し、必要なら設定ファイルを読み込んで、CLIが行う処理を決めます。
    *
    * ヘルプ、バージョン、CLI引数のエラーは設定ファイルを読まずに決めます。そのため、
    * 設定ファイルが壊れていても`--help`は表示できます。
-   * ミュートは`--mute`と設定ファイルの`mute`のどちらかで有効にします。
    */
   resolveCliRequest = async ({
     arguments_,
@@ -91,12 +111,7 @@ const CONFIG_ERROR_EXIT_CODE = 1,
       return { exitCode: USAGE_ERROR_EXIT_CODE, kind: 'error', message: resolved.message };
     }
 
-    return {
-      finalBreak: parsedArguments.finalBreak,
-      kind: 'run',
-      muted: parsedArguments.mute || loadedConfig.config.mute,
-      values: resolved.values,
-    };
+    return createRunRequest(parsedArguments, loadedConfig.config, resolved.values);
   };
 
 export { resolveCliRequest };

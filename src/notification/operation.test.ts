@@ -3,9 +3,10 @@ import {
   DETACH_DELAY_MS,
   SIGKILL_DELAY_MS,
   createOperationTracker,
+  runCandidates,
 } from './operation.ts';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { OperationResult, OperationTracker } from './operation.ts';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { Operation, OperationResult, OperationTracker } from './operation.ts';
 import type { FakeSpawner } from './fake-child.test-helper.ts';
 import { createFakeSpawner } from './fake-child.test-helper.ts';
 import process from 'node:process';
@@ -18,6 +19,7 @@ type TrackerHarness = {
 };
 
 const COMMAND = '/usr/bin/paplay',
+  SECOND_COMMAND = '/usr/bin/aplay',
   /** 偽の子プロセスで追跡処理を作成し、操作の結果を記録します。 */
   createTracker = (): TrackerHarness => {
     const spawner = createFakeSpawner(),
@@ -33,6 +35,21 @@ const COMMAND = '/usr/bin/paplay',
 
     return { results, spawner, start, tracker };
   },
+  /** 候補を順番に試す操作を開始し、結果を記録します。 */
+  startCandidates = (
+    tracker: OperationTracker,
+    results: string[],
+    commandPaths: readonly string[],
+  ): Operation | undefined =>
+    tracker.startOperation(false, async (operation) => {
+      results.push(
+        await runCandidates(
+          tracker,
+          operation,
+          commandPaths.map((commandPath) => ({ commandArguments: ['-q'], commandPath })),
+        ),
+      );
+    }),
   flush = async (): Promise<void> => {
     await vi.advanceTimersByTimeAsync(0);
   };
@@ -239,4 +256,59 @@ test('実際の子プロセスもshutdownで終了し、追跡対象から外れ
 
   expect(results).toEqual(['success']);
   expect(tracker.activeChildCount()).toBe(0);
+});
+
+describe('runCandidates', () => {
+  test('前の候補が失敗した場合だけ次の候補を起動し、成功した時点で止める', async () => {
+    const { spawner, tracker } = createTracker(),
+      results: string[] = [];
+
+    startCandidates(tracker, results, [COMMAND, SECOND_COMMAND, COMMAND]);
+    spawner.children[0]?.emitClose(1);
+    await flush();
+    spawner.children[1]?.emitClose(0);
+    await flush();
+
+    expect(spawner.children.map(({ commandPath }) => commandPath)).toEqual([
+      COMMAND,
+      SECOND_COMMAND,
+    ]);
+    expect(results).toEqual(['success']);
+  });
+
+  test('候補がない場合とすべての候補が失敗した場合はfailureを返す', async () => {
+    const { spawner, tracker } = createTracker(),
+      results: string[] = [];
+
+    startCandidates(tracker, results, []);
+    startCandidates(tracker, results, [COMMAND]);
+    spawner.children[0]?.emitClose(1);
+    await flush();
+
+    expect(results).toEqual(['failure', 'failure']);
+  });
+
+  test('キャンセルされた操作では次の候補を起動せず、cancelledを返す', async () => {
+    const { spawner, tracker } = createTracker(),
+      results: string[] = [],
+      operation = startCandidates(tracker, results, [COMMAND, SECOND_COMMAND]);
+
+    operation?.cancel();
+    await flush();
+
+    expect(spawner.children.map(({ commandPath }) => commandPath)).toEqual([COMMAND]);
+    expect(results).toEqual(['cancelled']);
+  });
+
+  test('最後の候補の失敗が確定した直後にキャンセルされた場合もcancelledを返す', async () => {
+    const { spawner, tracker } = createTracker(),
+      results: string[] = [],
+      operation = startCandidates(tracker, results, [COMMAND]);
+
+    spawner.children[0]?.emitClose(1);
+    operation?.cancel();
+    await flush();
+
+    expect(results).toEqual(['cancelled']);
+  });
 });

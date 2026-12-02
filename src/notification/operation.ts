@@ -53,6 +53,18 @@ type SpawnChild = (
   options: SpawnChildOptions,
 ) => ChildProcessHandle;
 
+/** 起動するコマンドの候補です。 */
+type CommandCandidate = {
+  /** 起動時に解決済みのコマンドの絶対パスです。 */
+  readonly commandPath: string;
+
+  /** コマンドへ渡す引数です。 */
+  readonly commandArguments: readonly string[];
+
+  /** コマンド固有の環境変数です。省略時は親プロセスの環境変数を引き継ぎます。 */
+  readonly env?: NodeJS.ProcessEnv;
+};
+
 /** `spawnTracked()`の結果です。 */
 type SpawnTrackedResult =
   | { readonly result: 'success'; readonly child: ChildProcessHandle }
@@ -159,6 +171,40 @@ const SUCCESS_EXIT_CODE = 0,
         child.on('error', listener);
       },
     };
+  },
+  /**
+   * 候補のコマンドを、成功するまで順番に試します。
+   *
+   * 前の候補が失敗した場合だけ次の候補を起動します。
+   *
+   * @returns いずれかが成功したら`'success'`、操作がキャンセルされたら`'cancelled'`、
+   *   候補がない場合を含め、すべて失敗したら`'failure'`。
+   */
+  runCandidates = async (
+    tracker: OperationTracker,
+    operation: Operation,
+    candidates: readonly CommandCandidate[],
+  ): Promise<OperationResult> => {
+    for (const candidate of candidates) {
+      // 前の候補が失敗した場合だけ次の候補を試すため、順番に待機します。
+      // oxlint-disable-next-line no-await-in-loop
+      const result = await tracker.runChild(
+        operation,
+        candidate.commandPath,
+        candidate.commandArguments,
+        { env: candidate.env },
+      );
+
+      if (result !== 'failure') {
+        return result;
+      }
+    }
+
+    if (tracker.isOperationCancelled(operation)) {
+      return 'cancelled';
+    }
+
+    return 'failure';
   },
   /** キャンセル可能な操作を作成します。 */
   createOperation = (completionNotice: boolean): Operation => {
@@ -451,11 +497,13 @@ export {
   PLAYER_TIMEOUT_MS,
   SIGKILL_DELAY_MS,
   createOperationTracker,
+  runCandidates,
   spawnNodeChild,
 };
 export type {
   ChildProcessHandle,
   CloseListener,
+  CommandCandidate,
   Operation,
   OperationResult,
   OperationTracker,
