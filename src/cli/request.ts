@@ -16,7 +16,7 @@ import { parseCliArguments } from './parse-arguments.ts';
  * - `error`: `message`を標準エラー出力へ書き、`exitCode`で終了します。
  * - `run`: `values`でタイマーを実行します。`finalBreak`は最後の作業の後にも休憩するか、
  *   `muted`は完了音をミュートして開始するか、`notify`はフェーズ完了時にデスクトップ通知を
- *   表示するかを示します。
+ *   表示するか、`title`はターミナルのタイトルに残り時間を表示するかを示します。
  */
 type CliRequest =
   | { readonly kind: 'print'; readonly output: string }
@@ -26,6 +26,7 @@ type CliRequest =
       readonly kind: 'run';
       readonly muted: boolean;
       readonly notify: boolean;
+      readonly title: boolean;
       readonly values: TimerValues;
     };
 
@@ -49,7 +50,8 @@ const CONFIG_ERROR_EXIT_CODE = 1,
    * タイマーを実行する要求を作ります。
    *
    * ミュートは`--mute`と設定ファイルの`mute`のどちらかで、デスクトップ通知は`--notify`と
-   * 設定ファイルの`notify`のどちらかで有効にします。
+   * 設定ファイルの`notify`のどちらかで有効にします。ターミナルのタイトルは既定で更新し、
+   * `--no-title`と設定ファイルの`"title": false`のどちらかで無効にします。
    */
   createRunRequest = (
     parsedArguments: TimerCliArguments,
@@ -60,6 +62,7 @@ const CONFIG_ERROR_EXIT_CODE = 1,
     kind: 'run',
     muted: parsedArguments.mute || config.mute,
     notify: parsedArguments.notify || config.notify,
+    title: !parsedArguments.noTitle && config.title,
     values,
   }),
   /**

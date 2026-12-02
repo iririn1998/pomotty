@@ -63,12 +63,14 @@ const SETTINGS = {
     muted = false,
     stdinIsTTY = true,
     stdoutIsTTY = true,
+    title = true,
   }: {
     readonly color?: boolean;
     readonly interactive?: boolean;
     readonly muted?: boolean;
     readonly stdinIsTTY?: boolean;
     readonly stdoutIsTTY?: boolean;
+    readonly title?: boolean;
   } = {}): {
     readonly processEvents: EventEmitter;
     readonly stdin: ReturnType<typeof createInput>;
@@ -76,7 +78,7 @@ const SETTINGS = {
     readonly terminal: VirtualTerminal;
     readonly view: TimerView;
   } => {
-    const terminal = createVirtualTerminal({ isTTY: stdoutIsTTY }),
+    const terminal = createVirtualTerminal({ isTTY: stdoutIsTTY, title: 'shell' }),
       stdin = createInput(stdinIsTTY),
       processEvents = new EventEmitter(),
       stops: StopReason[] = [],
@@ -91,6 +93,7 @@ const SETTINGS = {
         settings: SETTINGS,
         stdin,
         stdout: terminal,
+        title,
         write: (output) => {
           terminal.write(output);
         },
@@ -98,6 +101,11 @@ const SETTINGS = {
 
     return { processEvents, stdin, stops, terminal, view };
   },
+  /** 書き込まれた文字列に`sequence`が現れる回数を返します。 */
+  countOf = (raw: string, sequence: string): number => raw.split(sequence).length - 1,
+  SET_TITLE = '\u001B]0;',
+  SAVE_TITLE = '\u001B[22;0t',
+  RESTORE_TITLE = '\u001B[23;0t',
   /** キーの復号を待ちます。 */
   flush = (): Promise<void> =>
     new Promise((resolve) => {
@@ -175,6 +183,17 @@ describe('1行ずつの表示', () => {
     view.finish();
 
     expect(terminal.lines()).toEqual(['🍅 Work started (2 min)', '✅ Break complete.']);
+  });
+
+  test('titleがtrueでもタイトルの制御列を出力しない', () => {
+    const { terminal, view } = createView({ interactive: false, title: true });
+
+    view.onPhaseStarted('work', SETTINGS.workDurationMs);
+    view.onTick?.(RUNNING, NOW);
+    view.finish();
+
+    expect(terminal.raw()).not.toContain('\u001B');
+    expect(terminal.title()).toBe('shell');
   });
 });
 
@@ -385,5 +404,97 @@ describe('残り時間の画面の描画', () => {
     expect(terminal.lines()).toHaveLength(4 + 16);
     expect(terminal.lines()[0]).toBe('🍅 WORK  1/2');
     expect(terminal.lines()[4]).toBe('  🍅 WORK                      Cycle 1 / 2');
+  });
+});
+
+describe('ターミナルのタイトル', () => {
+  test('最初のtickで元のタイトルを保存し、残り時間・フェーズ・サイクルをタイトルに表示する', () => {
+    const { terminal, view } = createView({ interactive: true });
+
+    view.onPhaseStarted('work', SETTINGS.workDurationMs);
+
+    expect(terminal.raw()).toBe('');
+
+    view.onTick?.(RUNNING, NOW);
+
+    expect(terminal.title()).toBe('🍅 2:00 · Work 1/2');
+    expect(terminal.savedTitleCount()).toBe(1);
+
+    view.finish();
+  });
+
+  test('表示秒が変わるとタイトルを更新し、変わらないtickではタイトルを書き込まない', () => {
+    const { terminal, view } = createView({ interactive: true });
+
+    view.onTick?.(RUNNING, NOW);
+    view.onTick?.(RUNNING, NOW + 250);
+
+    expect(countOf(terminal.raw(), SET_TITLE)).toBe(1);
+
+    view.onTick?.(RUNNING, NOW + 1000);
+
+    expect(terminal.title()).toBe('🍅 1:59 · Work 1/2');
+    expect(countOf(terminal.raw(), SET_TITLE)).toBe(2);
+    expect(countOf(terminal.raw(), SAVE_TITLE)).toBe(1);
+
+    view.finish();
+  });
+
+  test('一時停止中は一時停止のアイコンを表示し、休憩ではフェーズのアイコンと名前を変える', () => {
+    const { terminal, view } = createView({ interactive: true });
+
+    view.onTick?.({ ...RUNNING, paused: true, remainingMs: 61_000 }, NOW);
+
+    expect(terminal.title()).toBe('⏸️ 1:01 · Work 1/2');
+
+    view.onTick?.({ ...RUNNING, cycle: 2, endsAt: NOW + 30_000, phase: 'break' }, NOW);
+
+    expect(terminal.title()).toBe('☕ 0:30 · Break 2/2');
+
+    view.finish();
+  });
+
+  test('ミュートの切り替えではタイトルを変えない', async () => {
+    const { stdin, terminal, view } = createView({ interactive: true });
+
+    view.bindControls?.(createControls());
+    view.onTick?.(RUNNING, NOW);
+
+    const written = countOf(terminal.raw(), SET_TITLE);
+
+    stdin.write('m');
+    await flush();
+
+    expect(terminal.title()).toBe('🍅 2:00 · Work 1/2');
+    expect(countOf(terminal.raw(), SET_TITLE)).toBe(written);
+
+    view.finish();
+  });
+
+  test('終了すると保存したタイトルへ戻し、その後のtickではタイトルを変えない', () => {
+    const { terminal, view } = createView({ interactive: true });
+
+    view.onTick?.(RUNNING, NOW);
+    view.finish();
+
+    expect(terminal.title()).toBe('shell');
+    expect(terminal.savedTitleCount()).toBe(0);
+
+    view.onTick?.(RUNNING, NOW + 1000);
+
+    expect(terminal.title()).toBe('shell');
+  });
+
+  test('titleがfalseならタイトルを保存も変更もしない', () => {
+    const { terminal, view } = createView({ interactive: true, title: false });
+
+    view.onTick?.(RUNNING, NOW);
+    view.finish();
+
+    for (const sequence of [SET_TITLE, SAVE_TITLE, RESTORE_TITLE]) {
+      expect(terminal.raw()).not.toContain(sequence);
+    }
+
+    expect(terminal.title()).toBe('shell');
   });
 });

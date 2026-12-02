@@ -17,6 +17,12 @@ type Config = {
   /** 設定ファイルで定義したプリセットです。組み込みと同じ名前なら組み込みを置き換えます。 */
   readonly presets: ReadonlyMap<string, PartialTimerValues>;
 
+  /**
+   * ターミナルのタブ／ウィンドウのタイトルに残り時間を表示するかを示します。
+   * 書かなかった場合は`true`です。
+   */
+  readonly title: boolean;
+
   /** トップレベルに書いたタイマーの値です。 */
   readonly values: PartialTimerValues;
 };
@@ -30,7 +36,7 @@ type LoadConfigResult =
 type JsonObject = Readonly<Record<string, unknown>>;
 
 /** トップレベルに書ける真偽値の項目名です。 */
-type BooleanKey = 'mute' | 'notify';
+type BooleanKey = 'mute' | 'notify' | 'title';
 
 const BYTE_ORDER_MARK = /^﻿/u,
   /** プリセットに書けるキーです。 */
@@ -43,6 +49,7 @@ const BYTE_ORDER_MARK = /^﻿/u,
     'mute',
     'notify',
     'presets',
+    'title',
   ]),
   /** 値がJSONのオブジェクト（配列と`null`以外）か判定します。 */
   isJsonObject = (value: unknown): value is JsonObject =>
@@ -138,10 +145,10 @@ const BYTE_ORDER_MARK = /^﻿/u,
 
     return presets;
   },
-  /** 真偽値の項目を読み取ります。書かなかった場合は`false`、不正なら診断の詳細を文字列で返します。 */
-  readBoolean = (object: JsonObject, key: BooleanKey): boolean | string => {
+  /** 真偽値の項目を読み取ります。書かなかった場合は`missing`、不正なら診断の詳細を文字列で返します。 */
+  readBoolean = (object: JsonObject, key: BooleanKey, missing: boolean): boolean | string => {
     if (!Object.hasOwn(object, key)) {
-      return false;
+      return missing;
     }
 
     const value = object[key];
@@ -173,6 +180,7 @@ const BYTE_ORDER_MARK = /^﻿/u,
       mute: config.mute,
       notify: config.notify,
       presets: config.presets,
+      title: config.title,
       values: config.values,
     };
   },
@@ -194,16 +202,22 @@ const BYTE_ORDER_MARK = /^﻿/u,
       return values;
     }
 
-    const mute = readBoolean(value, 'mute');
+    const mute = readBoolean(value, 'mute', false);
 
     if (typeof mute === 'string') {
       return mute;
     }
 
-    const notify = readBoolean(value, 'notify');
+    const notify = readBoolean(value, 'notify', false);
 
     if (typeof notify === 'string') {
       return notify;
+    }
+
+    const title = readBoolean(value, 'title', true);
+
+    if (typeof title === 'string') {
+      return title;
     }
 
     const presets = readPresets(value);
@@ -212,7 +226,7 @@ const BYTE_ORDER_MARK = /^﻿/u,
       return presets;
     }
 
-    return addDefaultPreset(value, { mute, notify, presets, values });
+    return addDefaultPreset(value, { mute, notify, presets, title, values });
   },
   /** JSONを解析します。不正なら診断の詳細を文字列で返します。 */
   parseJson = (text: string): { readonly value: unknown } | string => {

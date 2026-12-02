@@ -10,6 +10,7 @@ const CONFIG: Config = {
     ['deep', { work: 60 }],
     ['focus', { break: 8, work: 40 }],
   ]),
+  title: true,
   values: { break: 6, loop: 5, work: 20 },
 };
 

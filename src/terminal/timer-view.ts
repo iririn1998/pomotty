@@ -24,6 +24,9 @@ type TimerViewParameters = {
   readonly muted?: boolean;
 };
 
+/** ターミナルのタイトルの生成に必要な値です。 */
+type TimerTitleParameters = Pick<TimerViewParameters, 'now' | 'settings' | 'state'>;
+
 /** 各レイアウトの生成に使う値です。 */
 type LayoutParameters = {
   /** 現在のタイマー状態です。 */
@@ -79,6 +82,9 @@ const BAR_WIDTH = 40,
   PHASE_ICONS = { break: '☕', work: '🍅' } as const,
   PHASE_LABELS = { break: 'BREAK', work: 'WORK' } as const,
   PAUSED_LABEL = 'PAUSED',
+  /** ターミナルのタイトルに表示するフェーズ名と、一時停止中のアイコンです。 */
+  TITLE_PHASE_NAMES = { break: 'Break', work: 'Work' } as const,
+  TITLE_PAUSED_ICON = '⏸️',
   /** ミュート中に、標準の画面とコンパクト表示の見出しでフェーズ名の後に付ける表示です。 */
   MUTED_BADGES = { compact: ' 🔇', full: '  🔇 MUTED' } as const,
   /** ミュート中だけ`badge`を返します。 */
@@ -261,7 +267,26 @@ const BAR_WIDTH = 40,
     }
 
     return createMinimalFrame(layout).map((line) => truncateLine(line, width));
+  },
+  /** タイトルの先頭に置くアイコンです。一時停止中はフェーズに関係なく一時停止のアイコンにします。 */
+  titleIcon = ({ paused, phase }: TimerState): string => {
+    if (paused) {
+      return TITLE_PAUSED_ICON;
+    }
+
+    return PHASE_ICONS[phase];
+  },
+  /**
+   * ターミナルのタブ／ウィンドウに表示するタイトルを生成します。
+   *
+   * タブは幅が狭く末尾から省略されることが多いため、アイコンと残り時間を先頭に置き、
+   * `🍅 12:34 · Work 2/3`の形式にします。残り時間は画面の大きな数字と同じ表示秒です。
+   */
+  createTimerTitle = ({ now, settings, state }: TimerTitleParameters): string => {
+    const { remainingSeconds } = progressFor(state, now, settings);
+
+    return `${titleIcon(state)} ${formatClock(remainingSeconds)} · ${TITLE_PHASE_NAMES[state.phase]} ${state.cycle}/${settings.loopCount}`;
   };
 
-export { createTimerFrame };
+export { createTimerFrame, createTimerTitle };
 export type { TimerViewParameters };

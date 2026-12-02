@@ -54,7 +54,8 @@ expect(app.log()).toEqual([]); // No sound has played yet
 - `terminal` interprets the escape sequences the app writes and rebuilds the
   screen the user sees. `lines()` returns plain text, `coloredLines()` marks
   colored parts with `<red>` and `<green>`, and `wraps()` counts automatic line
-  wraps at the right edge.
+  wraps at the right edge. `title()` returns the tab or window title, which
+  starts as `shell`.
 - `log()` returns side effects such as sounds, exit codes, and shutdown with
   timestamps, like `'15:00.000 play:work'`.
 
