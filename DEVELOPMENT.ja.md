@@ -61,18 +61,43 @@ expect(app.log()).toEqual([]); // まだ音は鳴っていない
 ## リリース
 
 `v*`タグをpushすると[Releaseワークフロー](./.github/workflows/release.yml)が実行されます。
-タグと`package.json`のバージョンが一致することを確認したうえで、npmへ公開し、
-同じバージョンのGitHub Releaseを作成するため、npmとGitHub Releasesは常に一致します。
-ローカルでは`pnpm publish`を実行しないでください。
+タグが`main`ブランチのコミットを指し、`package.json`のバージョンと一致することを
+確認したうえで、npmへ公開し、同じバージョンのGitHub Releaseを作成するため、
+npmとGitHub Releasesは常に一致します。ローカルでは`pnpm publish`を実行しないでください。
 
-先に変更をコミットしてから、変更内容に応じて`pnpm version patch`、
-`pnpm version minor`、`pnpm version major`でバージョンを更新します。
-これらのコマンドはGitコミットと`v<バージョン>`タグを作成するので、両方をpushします。
+`main`ブランチはプルリクエストからしか更新できないため、バージョンの更新も
+プルリクエストで`main`に取り込んでから、`main`にタグを付けます。`main`で
+`pnpm version patch`と`git push --follow-tags`を実行すると、`main`へのpushだけが
+拒否され、`main`にないコミットを指すタグが残ります。
 
-```shell
-pnpm version patch
-git push --follow-tags
-```
+1. 最新の`main`からブランチを作り、変更内容に応じて`pnpm version patch`、
+   `pnpm version minor`、`pnpm version major`でバージョンを更新します。
+   機能を追加した場合はminorを上げます。`--no-git-tag-version`を付けて、
+   この時点ではタグを作らないようにします。
+
+   ```shell
+   git switch main
+   git pull --ff-only
+   git switch --create release/v1.3.0
+   pnpm version minor --no-git-tag-version
+   git commit --all --message "chore: release v1.3.0"
+   git push --set-upstream origin release/v1.3.0
+   ```
+
+2. プルリクエストを作成し、`main`にマージします。
+3. マージ後の`main`に`v<バージョン>`タグを付けてpushします。
+
+   ```shell
+   git switch main
+   git pull --ff-only
+   version="v$(node -p 'require("./package.json").version')"
+   git tag --annotate "$version" --message "$version"
+   git push origin "$version"
+   ```
+
+まだnpmに公開していない機能をREADMEで案内するときは、「v1.3.0以降」のように、
+その機能を含む次のバージョンを添えます。バージョンを更新するときは、README.mdと
+README.ja.mdの表記がリリースするバージョンと一致しているか確認してください。
 
 Releaseワークフローは公開前にlintとフォーマット検証を実行し、パッケージ作成時には
 `prepack`から`pnpm check`（型チェック、ビルド、テスト）が実行されます。
