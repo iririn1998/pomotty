@@ -4,7 +4,7 @@ import { emitKeypressEvents } from 'node:readline';
 import process from 'node:process';
 
 /** タイマー実行中に受け付けるキー操作です。 */
-type TimerKey = 'interrupt' | 'quit' | 'skip' | 'toggle-pause';
+type TimerKey = 'interrupt' | 'quit' | 'skip' | 'toggle-mute' | 'toggle-pause';
 
 /** タイマー実行中のキー入力を監視するときの値です。 */
 type WatchTimerKeysParameters = {
@@ -17,6 +17,7 @@ type WatchTimerKeysParameters = {
 
 /** Ctrlなしで受け付けるキー名と操作の対応です。Shift（大文字）は区別しません。 */
 const PLAIN_KEYS: ReadonlyMap<string, TimerKey> = new Map([
+    ['m', 'toggle-mute'],
     ['q', 'quit'],
     ['s', 'skip'],
     ['space', 'toggle-pause'],
@@ -24,8 +25,8 @@ const PLAIN_KEYS: ReadonlyMap<string, TimerKey> = new Map([
   /**
    * キーイベントをタイマーの操作へ変換します。対応しないキーは`undefined`です。
    *
-   * Ctrl+Cは中断、Ctrlなしのspace、`s`、`q`はそれぞれ一時停止・再開、skip、
-   * 終了とします。Alt（meta）付きのキー、Ctrl+Sなどその他のキーは無視します。
+   * Ctrl+Cは中断、Ctrlなしのspace、`s`、`q`、`m`はそれぞれ一時停止・再開、skip、
+   * 終了、ミュート・解除とします。Alt（meta）付きのキー、Ctrl+Sなどその他のキーは無視します。
    */
   timerKeyFrom = (value: unknown): TimerKey | undefined => {
     const key = keyFrom(value),

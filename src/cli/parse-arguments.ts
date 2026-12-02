@@ -13,6 +13,9 @@ type TimerCliArguments = {
   readonly finalBreak: boolean;
   readonly kind: 'run';
 
+  /** `--mute`で完了音をミュートして開始するかを示します。 */
+  readonly mute: boolean;
+
   /** CLIで指定した作業時間、休憩時間、繰り返し回数です。指定しない項目はキーを持ちません。 */
   readonly overrides: PartialTimerValues;
 
@@ -42,7 +45,7 @@ type NumericOption = '--break' | '--work' | '--loop';
 type ValueOption = NumericOption | '--config' | '--preset';
 
 /** 値を受け取らないCLIオプションです。 */
-type FlagOption = '--final-break' | '--list-presets' | '--no-config';
+type FlagOption = '--final-break' | '--list-presets' | '--mute' | '--no-config';
 
 /** CLI引数1個から取り出したオプション名と値です。 */
 type OptionArgument = {
@@ -56,6 +59,7 @@ type ParsedValues = {
   configPath?: string;
   finalBreak: boolean;
   listPresets: boolean;
+  mute: boolean;
   noConfig: boolean;
   overrides: Partial<Record<TimerValueKey, number>>;
   preset?: string;
@@ -72,7 +76,12 @@ const ARGUMENT_INDEX_INCREMENT = 1,
   LOOP_PATTERN = /^[1-9][0-9]{0,2}$/u,
   VERSION_OPTIONS = ['--version', '-v'] as const,
   /** 値を受け取らないオプションです。 */
-  FLAG_OPTIONS: readonly FlagOption[] = ['--final-break', '--list-presets', '--no-config'],
+  FLAG_OPTIONS: readonly FlagOption[] = [
+    '--final-break',
+    '--list-presets',
+    '--mute',
+    '--no-config',
+  ],
   /** 値を受け取るオプションの名前と、その正式名です。 */
   VALUE_OPTIONS: ReadonlyMap<string, ValueOption> = new Map([
     ['--break', '--break'],
@@ -207,10 +216,11 @@ const ARGUMENT_INDEX_INCREMENT = 1,
       if (
         Object.keys(parsed.overrides).length > NO_OVERRIDES ||
         typeof parsed.preset === 'string' ||
-        parsed.finalBreak
+        parsed.finalBreak ||
+        parsed.mute
       ) {
         return createError(
-          '--list-presets cannot be combined with --work, --break, --loop, --preset, or --final-break.',
+          '--list-presets cannot be combined with --work, --break, --loop, --preset, --final-break, or --mute.',
         );
       }
 
@@ -222,16 +232,23 @@ const ARGUMENT_INDEX_INCREMENT = 1,
         config,
         finalBreak: parsed.finalBreak,
         kind: 'run',
+        mute: parsed.mute,
         overrides: parsed.overrides,
         preset: parsed.preset,
       };
     }
 
-    return { config, finalBreak: parsed.finalBreak, kind: 'run', overrides: parsed.overrides };
+    return {
+      config,
+      finalBreak: parsed.finalBreak,
+      kind: 'run',
+      mute: parsed.mute,
+      overrides: parsed.overrides,
+    };
   },
   /**
-   * CLI引数から作業時間、休憩時間、繰り返し回数、最後の休憩の有無、プリセット、
-   * 設定ファイルの指定を解析します。
+   * CLI引数から作業時間、休憩時間、繰り返し回数、最後の休憩の有無、ミュートの有無、
+   * プリセット、設定ファイルの指定を解析します。
    */
   parseCliArguments = (arguments_: readonly string[]): ParseCliArgumentsResult => {
     if (arguments_.some((argument) => isHelpOption(argument))) {
@@ -246,6 +263,7 @@ const ARGUMENT_INDEX_INCREMENT = 1,
       parsed: ParsedValues = {
         finalBreak: false,
         listPresets: false,
+        mute: false,
         noConfig: false,
         overrides: {},
       };
@@ -269,6 +287,8 @@ const ARGUMENT_INDEX_INCREMENT = 1,
           parsed.finalBreak = true;
         } else if (flagOption === '--list-presets') {
           parsed.listPresets = true;
+        } else if (flagOption === '--mute') {
+          parsed.mute = true;
         } else {
           parsed.noConfig = true;
         }

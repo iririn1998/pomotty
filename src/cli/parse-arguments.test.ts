@@ -11,6 +11,7 @@ const DEFAULT_CONFIG = { kind: 'default' } as const,
     config: DEFAULT_CONFIG,
     finalBreak: false,
     kind: 'run',
+    mute: false,
     overrides,
     ...extra,
   });
@@ -119,6 +120,39 @@ test('--final-breakとプリセットを組み合わせられる', () => {
   expect(parseCliArguments(['-p', 'deep', '--final-break'])).toEqual(
     runWith({}, { finalBreak: true, preset: 'deep' }),
   );
+});
+
+describe('--mute', () => {
+  test.each([
+    { arguments_: ['--mute'], expected: runWith({}, { mute: true }), name: '単独' },
+    {
+      arguments_: ['--work', '30', '--mute', '--final-break', '-p', 'deep'],
+      expected: runWith({ work: 30 }, { finalBreak: true, mute: true, preset: 'deep' }),
+      name: '他のオプションと併用',
+    },
+  ])('完了音をミュートして開始する指定を返す: $name', ({ arguments_, expected }) => {
+    expect(parseCliArguments(arguments_)).toEqual(expected);
+  });
+
+  test('後続の引数を値として消費しない', () => {
+    expect(parseCliArguments(['--mute', '--loop', '4'])).toEqual(
+      runWith({ loop: 4 }, { mute: true }),
+    );
+  });
+
+  test.each(['--mute=true', '--mute='])('値を指定すると拒否する: %s', (argument) => {
+    expect(parseCliArguments([argument])).toEqual({
+      kind: 'error',
+      message: 'Error: --mute does not take a value.\n',
+    });
+  });
+
+  test('重複指定を拒否する', () => {
+    expect(parseCliArguments(['--mute', '--mute'])).toEqual({
+      kind: 'error',
+      message: 'Error: --mute may only be specified once.\n',
+    });
+  });
 });
 
 describe.each(['--work', '--break'])('%s', (option) => {
@@ -248,6 +282,7 @@ describe('--config と --no-config', () => {
       config: { kind: 'file', path },
       finalBreak: false,
       kind: 'run',
+      mute: false,
       overrides: {},
     });
   });
@@ -267,6 +302,7 @@ describe('--config と --no-config', () => {
       config: { kind: 'none' },
       finalBreak: false,
       kind: 'run',
+      mute: false,
       overrides: { work: 10 },
     });
   });
@@ -321,11 +357,12 @@ describe('--list-presets', () => {
     ['--loop', '2'],
     ['-p', 'deep'],
     ['--final-break'],
+    ['--mute'],
   ])('タイマーの値やプリセットとの組み合わせを拒否する: %j', (...arguments_) => {
     expect(parseCliArguments(['--list-presets', ...arguments_])).toEqual({
       kind: 'error',
       message:
-        'Error: --list-presets cannot be combined with --work, --break, --loop, --preset, or --final-break.\n',
+        'Error: --list-presets cannot be combined with --work, --break, --loop, --preset, --final-break, or --mute.\n',
     });
   });
 

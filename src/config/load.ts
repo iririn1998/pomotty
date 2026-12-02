@@ -34,7 +34,7 @@ type LoadConfigParameters = {
   readonly selection: ConfigSelection;
 };
 
-const EMPTY_CONFIG: Config = { presets: new Map(), values: {} },
+const EMPTY_CONFIG: Config = { mute: false, presets: new Map(), values: {} },
   /** ファイルが存在しないことを示すエラーコードです。 */
   NOT_FOUND_ERROR_CODES: ReadonlySet<unknown> = new Set(['ENOENT', 'ENOTDIR']),
   /** 設定ファイルを読み込みます。存在しない場合は`undefined`を返します。 */

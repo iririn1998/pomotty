@@ -8,6 +8,9 @@ type Config = {
   /** プリセットを指定しない場合に使うプリセット名です。 */
   readonly defaultPreset?: string;
 
+  /** 完了音をミュートして開始するかを示します。書かなかった場合は`false`です。 */
+  readonly mute: boolean;
+
   /** 設定ファイルで定義したプリセットです。組み込みと同じ名前なら組み込みを置き換えます。 */
   readonly presets: ReadonlyMap<string, PartialTimerValues>;
 
@@ -31,6 +34,7 @@ const BYTE_ORDER_MARK = /^﻿/u,
     ...TIMER_VALUE_KEYS,
     '$schema',
     'defaultPreset',
+    'mute',
     'presets',
   ]),
   /** 値がJSONのオブジェクト（配列と`null`以外）か判定します。 */
@@ -127,6 +131,18 @@ const BYTE_ORDER_MARK = /^﻿/u,
 
     return presets;
   },
+  /** `mute`を読み取ります。書かなかった場合は`false`、不正なら診断の詳細を文字列で返します。 */
+  readMute = (object: JsonObject): boolean | string => {
+    if (!Object.hasOwn(object, 'mute')) {
+      return false;
+    }
+
+    if (typeof object.mute !== 'boolean') {
+      return 'mute must be true or false.';
+    }
+
+    return object.mute;
+  },
   /** `defaultPreset`を読み取って設定へ加えます。不正なら診断の詳細を文字列で返します。 */
   addDefaultPreset = (object: JsonObject, config: Config): Config | string => {
     if (!Object.hasOwn(object, 'defaultPreset')) {
@@ -143,7 +159,12 @@ const BYTE_ORDER_MARK = /^﻿/u,
       return `defaultPreset refers to an unknown preset ${escapeDiagnostic(name)}.`;
     }
 
-    return { defaultPreset: name, presets: config.presets, values: config.values };
+    return {
+      defaultPreset: name,
+      mute: config.mute,
+      presets: config.presets,
+      values: config.values,
+    };
   },
   /** JSONの値を設定として読み取ります。不正なら診断の詳細を文字列で返します。 */
   readConfig = (value: unknown): Config | string => {
@@ -163,13 +184,19 @@ const BYTE_ORDER_MARK = /^﻿/u,
       return values;
     }
 
+    const mute = readMute(value);
+
+    if (typeof mute === 'string') {
+      return mute;
+    }
+
     const presets = readPresets(value);
 
     if (typeof presets === 'string') {
       return presets;
     }
 
-    return addDefaultPreset(value, { presets, values });
+    return addDefaultPreset(value, { mute, presets, values });
   },
   /** JSONを解析します。不正なら診断の詳細を文字列で返します。 */
   parseJson = (text: string): { readonly value: unknown } | string => {

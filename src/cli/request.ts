@@ -12,12 +12,18 @@ import { parseCliArguments } from './parse-arguments.ts';
  *
  * - `print`: `output`を表示して終了します。
  * - `error`: `message`を標準エラー出力へ書き、`exitCode`で終了します。
- * - `run`: `values`でタイマーを実行します。`finalBreak`は最後の作業の後にも休憩するかを示します。
+ * - `run`: `values`でタイマーを実行します。`finalBreak`は最後の作業の後にも休憩するか、
+ *   `muted`は完了音をミュートして開始するかを示します。
  */
 type CliRequest =
   | { readonly kind: 'print'; readonly output: string }
   | { readonly exitCode: number; readonly kind: 'error'; readonly message: string }
-  | { readonly finalBreak: boolean; readonly kind: 'run'; readonly values: TimerValues };
+  | {
+      readonly finalBreak: boolean;
+      readonly kind: 'run';
+      readonly muted: boolean;
+      readonly values: TimerValues;
+    };
 
 /** CLIが行う処理を決めるための入力です。 */
 type ResolveCliRequestParameters = {
@@ -40,6 +46,7 @@ const CONFIG_ERROR_EXIT_CODE = 1,
    *
    * ヘルプ、バージョン、CLI引数のエラーは設定ファイルを読まずに決めます。そのため、
    * 設定ファイルが壊れていても`--help`は表示できます。
+   * ミュートは`--mute`と設定ファイルの`mute`のどちらかで有効にします。
    */
   resolveCliRequest = async ({
     arguments_,
@@ -84,7 +91,12 @@ const CONFIG_ERROR_EXIT_CODE = 1,
       return { exitCode: USAGE_ERROR_EXIT_CODE, kind: 'error', message: resolved.message };
     }
 
-    return { finalBreak: parsedArguments.finalBreak, kind: 'run', values: resolved.values };
+    return {
+      finalBreak: parsedArguments.finalBreak,
+      kind: 'run',
+      muted: parsedArguments.mute || loadedConfig.config.mute,
+      values: resolved.values,
+    };
   };
 
 export { resolveCliRequest };

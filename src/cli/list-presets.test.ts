@@ -17,6 +17,7 @@ test('組み込みのプリセットを列をそろえて表示する', () => {
 test('既定のプリセットに印を付け、定義元を表示する', () => {
   const entries = listPresets({
     defaultPreset: 'deep',
+    mute: false,
     presets: new Map([
       ['deep', { break: 15, work: 90 }],
       ['writing', { loop: 12 }],

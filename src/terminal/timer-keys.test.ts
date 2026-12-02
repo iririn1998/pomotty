@@ -38,6 +38,10 @@ describe('キー操作の判定', () => {
     { expected: 'skip', key: { name: 's', shift: true } },
     { expected: 'quit', key: { name: 'q' } },
     { expected: 'quit', key: { name: 'q', shift: true } },
+    { expected: 'toggle-mute', key: { name: 'm' } },
+    { expected: 'toggle-mute', key: { name: 'm', shift: true } },
+    { expected: undefined, key: { meta: true, name: 'm' } },
+    { expected: undefined, key: { ctrl: true, name: 'm' } },
     { expected: undefined, key: { ctrl: true, name: 's' } },
     { expected: undefined, key: { meta: true, name: 'q' } },
     { expected: undefined, key: { ctrl: true, meta: true, name: 'c' } },
@@ -62,11 +66,19 @@ describe('タイマー実行中のキー監視', () => {
 
     // Alt+q、F4（SS3のESC O S）、Enterは操作にしない
     input.write('a\r\u001Bq\u001BOS');
-    input.write(' sSq');
+    input.write(' sSmMq');
     input.write('\u0003');
     await waitForIo();
 
-    expect(keys).toEqual(['toggle-pause', 'skip', 'skip', 'quit', 'interrupt']);
+    expect(keys).toEqual([
+      'toggle-pause',
+      'skip',
+      'skip',
+      'toggle-mute',
+      'toggle-mute',
+      'quit',
+      'interrupt',
+    ]);
     stop();
   });
 
