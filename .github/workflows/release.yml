@@ -17,10 +17,23 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Use the pnpm version pinned in .mise.toml so CI matches local development.
+      # Only pnpm is read from it; Node.js versions are set per job below.
+      - name: Read pnpm version from .mise.toml
+        id: pnpm-version
+        shell: bash
+        run: |
+          version="$(sed -nE 's/^pnpm[[:space:]]*=[[:space:]]*"([^"]+)".*$/\1/p' .mise.toml)"
+          if [ -z "$version" ]; then
+            echo "::error file=.mise.toml::pnpm version not found"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 12.25.1
+          version: ${{ steps.pnpm-version.outputs.version }}
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
