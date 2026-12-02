@@ -52,6 +52,8 @@ const MINUTE_MS = 60_000,
     '          Take a break after the last work session (default: finish after work)',
     '  --mute',
     '          Start with completion sounds muted (press m to toggle while running)',
+    '  --notify',
+    '          Show a desktop notification when each phase ends',
     '  -p, --preset <name>',
     '          Use a preset (built-in: classic, deep, quick)',
     '  --config <path>',
@@ -86,9 +88,10 @@ const MINUTE_MS = 60_000,
     };
   },
   /**
-   * 偽の時計、標準出力、再生処理でCLIを実行する準備をします。
+   * 偽の時計、標準出力、再生処理、通知処理でCLIを実行する準備をします。
    *
-   * `events`には開始確認、再生、終了処理などの呼び出しを順番に記録します。
+   * `events`には開始確認、再生、通知、終了処理などの呼び出しを順番に記録します。
+   * 通知は`notify:見出し|本文`、通知処理の終了処理は`notifier-shutdown:*`です。
    */
   createHarness = (
     arguments_: readonly string[] = [],
@@ -100,14 +103,23 @@ const MINUTE_MS = 60_000,
       errorOutput = '';
 
     const soundPlayer: SoundPlayer = {
-      play: (phase, { completionNotice = false } = {}) => {
-        events.push(`play:${phase}${completionNotice ? ':completion-notice' : ''}`);
+        play: (phase, { completionNotice = false } = {}) => {
+          events.push(`play:${phase}${completionNotice ? ':completion-notice' : ''}`);
+        },
+        shutdown: ({ complete }) => {
+          events.push(`shutdown:${complete ? 'complete' : 'abort'}`);
+          return Promise.resolve();
+        },
       },
-      shutdown: ({ complete }) => {
-        events.push(`shutdown:${complete ? 'complete' : 'abort'}`);
-        return Promise.resolve();
-      },
-    };
+      desktopNotifier: ReturnType<RunCliParameters['createDesktopNotifier']> = {
+        notify: ({ body, title }, { completionNotice = false } = {}) => {
+          events.push(`notify:${title}|${body}${completionNotice ? ':completion-notice' : ''}`);
+        },
+        shutdown: ({ complete }) => {
+          events.push(`notifier-shutdown:${complete ? 'complete' : 'abort'}`);
+          return Promise.resolve();
+        },
+      };
 
     return {
       clock: () => currentTime - START_TIME,
@@ -118,6 +130,10 @@ const MINUTE_MS = 60_000,
         confirmStart: () => {
           events.push('confirm');
           return Promise.resolve(true);
+        },
+        createDesktopNotifier: () => {
+          events.push('create-desktop-notifier');
+          return desktopNotifier;
         },
         createSoundPlayer: () => {
           events.push('create-sound-player');
@@ -143,6 +159,9 @@ const MINUTE_MS = 60_000,
       stdout,
     };
   },
+  /** 通知に関わる呼び出しだけを取り出します。 */
+  notificationEventsOf = ({ events }: CliResult): readonly string[] =>
+    events.filter((event) => event.includes('notif')),
   runCliFor = async (
     arguments_: readonly string[] = [],
     overrides: Partial<RunCliParameters> = {},
@@ -714,6 +733,107 @@ const runInteractive = async (
 
   return { events: harness.events, exitCode, output: stdout.output(), processEvents, stdin };
 };
+
+describe('デスクトップ通知', () => {
+  const CONFIG_PATH = '/config/pomotty/config.json',
+    /** 設定ファイルの内容を差し替えたCLIを実行します。 */
+    runWithConfig = (arguments_: readonly string[], config: string): Promise<CliResult> =>
+      runCliFor(arguments_, {
+        configPath: CONFIG_PATH,
+        readConfigFile: (path) => Promise.resolve(path === CONFIG_PATH ? config : undefined),
+      });
+
+  test('--notifyでは各フェーズの完了を通知し、完了終了では通知処理も完了終了させる', async () => {
+    const result = await runCliFor(['--notify', '--work', '2', '--break', '1', '--loop', '2']);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.events).toEqual([
+      'create-sound-player',
+      'create-desktop-notifier',
+      'confirm',
+      'play:work',
+      'notify:🍅 Work complete|Cycle 1 / 2 done. Take a 1 min break.',
+      'play:break',
+      'notify:☕ Break over|Back to work: cycle 2 / 2 (2 min).',
+      'play:work:completion-notice',
+      'notify:🎉 Pomodoro complete|2 cycles finished.:completion-notice',
+      'set-exit-code:0',
+      'shutdown:complete',
+      'notifier-shutdown:complete',
+      `schedule-exit:0:${COMPLETION_SHUTDOWN_DEADLINE_MS}`,
+    ]);
+  });
+
+  test('--final-breakでは最後の休憩の完了をポモドーロ全体の完了として通知する', async () => {
+    const result = await runCliFor(['--notify', '--work', '1', '--loop', '1', '--final-break']);
+
+    expect(notificationEventsOf(result)).toEqual([
+      'create-desktop-notifier',
+      'notify:🍅 Work complete|Cycle 1 / 1 done. Take a 5 min break.',
+      'notify:🎉 Pomodoro complete|1 cycle finished.:completion-notice',
+      'notifier-shutdown:complete',
+    ]);
+  });
+
+  test('指定しなければ通知コマンドを解決せず、通知もしない', async () => {
+    const result = await runCliFor(['--work', '1', '--loop', '1']);
+
+    expect(notificationEventsOf(result)).toEqual([]);
+  });
+
+  test('設定ファイルのnotify: trueでは--notifyと同じく通知する', async () => {
+    const result = await runWithConfig(['--work', '1', '--loop', '1'], '{"notify": true}');
+
+    expect(notificationEventsOf(result)).toEqual([
+      'create-desktop-notifier',
+      'notify:🎉 Pomodoro complete|1 cycle finished.:completion-notice',
+      'notifier-shutdown:complete',
+    ]);
+  });
+
+  test.each([
+    { arguments_: [], config: '{"notify": false}', expected: [], name: 'notify: false' },
+    {
+      arguments_: ['--notify'],
+      config: '{"notify": false}',
+      expected: ['create-desktop-notifier'],
+      name: '--notifyとnotify: false',
+    },
+  ])(
+    '--notifyと設定ファイルのnotifyは、どちらかが有効なら通知する: $name',
+    async ({ arguments_, config, expected }) => {
+      const result = await runWithConfig([...arguments_, '--work', '1', '--loop', '1'], config);
+
+      expect(notificationEventsOf(result).slice(0, 1)).toEqual(expected);
+    },
+  );
+
+  test('ミュート中も通知する', async () => {
+    const result = await runCliFor(['--notify', '--mute', '--work', '1', '--loop', '1']);
+
+    expect(result.events.filter((event) => event.startsWith('play:'))).toEqual([]);
+    expect(result.events).toContain(
+      'notify:🎉 Pomodoro complete|1 cycle finished.:completion-notice',
+    );
+  });
+
+  test('作業を開始しなければ通知せず、通知処理を中断する', async () => {
+    const result = await runCliFor(['--notify'], { confirmStart: () => Promise.resolve(false) });
+
+    expect(result.exitCode).toBe(0);
+    expect(notificationEventsOf(result)).toEqual([
+      'create-desktop-notifier',
+      'notifier-shutdown:abort',
+    ]);
+  });
+
+  test('--list-presetsと--notifyは組み合わせられない', async () => {
+    const result = await runCliFor(['--list-presets', '--notify']);
+
+    expect(result.exitCode).toBe(2);
+    expect(result.events).toEqual([]);
+  });
+});
 
 describe('残り時間の画面', () => {
   const HIDE_CURSOR = '\u001B[?25l',

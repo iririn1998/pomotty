@@ -5,6 +5,7 @@ import { EMPTY_CONFIG } from './load.ts';
 
 const CONFIG: Config = {
   mute: false,
+  notify: false,
   presets: new Map([
     ['deep', { work: 60 }],
     ['focus', { break: 8, work: 40 }],

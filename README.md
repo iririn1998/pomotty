@@ -58,6 +58,16 @@ pomotty --mute
 pomotty -p deep --mute
 ```
 
+Add `--notify` to show a desktop notification when each work or break session
+ends. Each notification tells you what comes next, such as the length of the break
+or the next cycle, and the last one tells you that the whole Pomodoro is complete.
+Muting only silences the sounds, so notifications still appear while muted.
+
+```shell
+pomotty --notify
+pomotty -p deep --notify --mute
+```
+
 Use `--preset` (or `-p`) to pick a named set of values. The three presets below are
 built in. When you combine a preset with options, the options take precedence. Run
 `--list-presets` to see all available presets.
@@ -85,6 +95,7 @@ and Linux, pomotty reads `$XDG_CONFIG_HOME/pomotty/config.json` (or
   "break": 5,
   "loop": 4,
   "mute": false,
+  "notify": true,
   "defaultPreset": "focus",
   "presets": {
     "focus": { "work": 40, "break": 8 },
@@ -99,7 +110,8 @@ up to 32 characters. Values omitted from a preset fall back to the top-level val
 and a preset with the same name as a built-in one replaces it entirely. `defaultPreset`
 is the preset used when `--preset` is not given. Set `mute` to `true` to always start
 muted, as with `--mute`; there is no option to turn it off, so press `m` while the timer
-runs to unmute. Values take precedence in this order:
+runs to unmute. Set `notify` to `true` to always show desktop notifications, as with
+`--notify`. Values take precedence in this order:
 options, preset, top-level config values, then defaults. To help you catch typos,
 unknown keys and out-of-range values are errors (exit code 1).
 
@@ -170,8 +182,19 @@ Windows. If audio playback is unavailable, the timer falls back to different
 numbers of terminal bells for work and break notifications. While muted (with
 `--mute`, `"mute": true`, or the `m` key), neither sounds nor terminal bells
 are played.
-Playback commands are resolved to absolute paths once at startup. On Linux, only
-absolute directories in `PATH` are searched, and commands under the working
+
+Desktop notifications (with `--notify` or `"notify": true`) use `osascript` on
+macOS, `notify-send` from libnotify on Linux, and PowerShell toast notifications on
+Windows. The notifications themselves are silent, so they do not overlap the
+completion sounds. When notifications cannot be shown, for example because
+`notify-send` is not installed or there is no desktop session (over SSH or in WSL),
+the timer keeps running without them. On macOS, notifications are shown as coming
+from Script Editor; if none appear, check that notifications are allowed for Script
+Editor in System Settings > Notifications.
+
+Playback and notification commands are resolved to absolute paths once at startup.
+Notification commands are resolved only when notifications are enabled. On Linux,
+only absolute directories in `PATH` are searched, and commands under the working
 directory or `node_modules/.bin` are never used.
 
 For development and npm publishing instructions, see the [development guide](./DEVELOPMENT.md).

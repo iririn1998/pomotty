@@ -12,6 +12,7 @@ const DEFAULT_CONFIG = { kind: 'default' } as const,
     finalBreak: false,
     kind: 'run',
     mute: false,
+    notify: false,
     overrides,
     ...extra,
   });
@@ -155,6 +156,39 @@ describe('--mute', () => {
   });
 });
 
+describe('--notify', () => {
+  test.each([
+    { arguments_: ['--notify'], expected: runWith({}, { notify: true }), name: '単独' },
+    {
+      arguments_: ['--notify', '--mute', '--loop', '2', '-p', 'quick'],
+      expected: runWith({ loop: 2 }, { mute: true, notify: true, preset: 'quick' }),
+      name: '他のオプションと併用',
+    },
+  ])('デスクトップ通知を表示する指定を返す: $name', ({ arguments_, expected }) => {
+    expect(parseCliArguments(arguments_)).toEqual(expected);
+  });
+
+  test('後続の引数を値として消費しない', () => {
+    expect(parseCliArguments(['--notify', '--work', '30'])).toEqual(
+      runWith({ work: 30 }, { notify: true }),
+    );
+  });
+
+  test.each(['--notify=true', '--notify='])('値を指定すると拒否する: %s', (argument) => {
+    expect(parseCliArguments([argument])).toEqual({
+      kind: 'error',
+      message: 'Error: --notify does not take a value.\n',
+    });
+  });
+
+  test('重複指定を拒否する', () => {
+    expect(parseCliArguments(['--notify', '--notify'])).toEqual({
+      kind: 'error',
+      message: 'Error: --notify may only be specified once.\n',
+    });
+  });
+});
+
 describe.each(['--work', '--break'])('%s', (option) => {
   test.each([MINIMUM_DURATION_MINUTES, MAXIMUM_DURATION_MINUTES])(
     '%i分を受理する',
@@ -283,6 +317,7 @@ describe('--config と --no-config', () => {
       finalBreak: false,
       kind: 'run',
       mute: false,
+      notify: false,
       overrides: {},
     });
   });
@@ -303,6 +338,7 @@ describe('--config と --no-config', () => {
       finalBreak: false,
       kind: 'run',
       mute: false,
+      notify: false,
       overrides: { work: 10 },
     });
   });
@@ -358,11 +394,12 @@ describe('--list-presets', () => {
     ['-p', 'deep'],
     ['--final-break'],
     ['--mute'],
+    ['--notify'],
   ])('タイマーの値やプリセットとの組み合わせを拒否する: %j', (...arguments_) => {
     expect(parseCliArguments(['--list-presets', ...arguments_])).toEqual({
       kind: 'error',
       message:
-        'Error: --list-presets cannot be combined with --work, --break, --loop, --preset, --final-break, or --mute.\n',
+        'Error: --list-presets cannot be combined with --work, --break, --loop, --preset, --final-break, --mute, or --notify.\n',
     });
   });
 

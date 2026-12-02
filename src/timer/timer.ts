@@ -20,6 +20,9 @@ type Now = () => number;
 
 /** フェーズ完了時に通知する付加情報です。 */
 type PhaseCompletion = {
+  /** 完了したフェーズが属するサイクルの番号（1始まり）です。 */
+  readonly cycle: number;
+
   /** 最後のフェーズが完了し、タイマーを終了する場合は`true`です。 */
   readonly final: boolean;
 };
@@ -173,10 +176,14 @@ const DEFAULT_BREAK_DURATION_MINUTES = 5,
           return finished;
         }
 
-        const transition = transitionFromTimeout(state, currentTime, settings);
+        const completedCycle = state.cycle,
+          transition = transitionFromTimeout(state, currentTime, settings);
 
         ({ state } = transition);
-        onPhaseCompleted?.(transition.completedPhase, { final: transition.final });
+        onPhaseCompleted?.(transition.completedPhase, {
+          cycle: completedCycle,
+          final: transition.final,
+        });
 
         if (transition.final) {
           finish();

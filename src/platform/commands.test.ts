@@ -1,53 +1,15 @@
 import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import type { CommandFileSystem, PlayerCommands } from './commands.ts';
+import type { FakeFileSystemDefinition } from './fake-file-system.test-helper.ts';
+import type { PlayerCommands } from './commands.ts';
+import { createFileSystem } from './fake-file-system.test-helper.ts';
+import { resolvePlayerCommands } from './commands.ts';
 import { describe, expect, test } from 'vitest';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { resolvePlayerCommands } from './commands.ts';
-
-type FakeFileSystemDefinition = {
-  /** 存在するディレクトリです。 */
-  readonly directories?: readonly string[];
-
-  /** 実行可能な通常ファイルです。 */
-  readonly executables?: readonly string[];
-
-  /** 実行できない通常ファイルです。 */
-  readonly files?: readonly string[];
-
-  /** シンボリックリンクとrealpath後の値です。 */
-  readonly links?: Readonly<Record<string, string>>;
-};
 
 const CWD = '/home/user/project',
   EXECUTABLE_MODE = 0o755,
-  /** 指定したエントリだけが存在する偽のファイルシステムを作成します。 */
-  createFileSystem = ({
-    directories = [],
-    executables = [],
-    files = [],
-    links = {},
-  }: FakeFileSystemDefinition): CommandFileSystem => {
-    const existing = new Set([...directories, ...executables, ...files]);
-
-    return {
-      isExecutableFile: (target) => executables.includes(target),
-      realpath: (target) => {
-        const linked = links[target];
-
-        if (linked !== undefined) {
-          return linked;
-        }
-
-        if (existing.has(target)) {
-          return target;
-        }
-
-        throw new Error(`ENOENT: ${target}`);
-      },
-    };
-  },
   linuxCommandsFor = (
     pathValue: string | undefined,
     definition: FakeFileSystemDefinition,

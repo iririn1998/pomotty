@@ -20,7 +20,7 @@ type PlayerCommands = {
 };
 
 /** コマンド解決の入力です。 */
-type ResolvePlayerCommandsParameters = {
+type ResolveCommandsParameters = {
   /** 起動時の作業ディレクトリです。 */
   readonly cwd?: string;
 
@@ -33,6 +33,9 @@ type ResolvePlayerCommandsParameters = {
   /** 解決対象のOSです。 */
   readonly platform?: NodeJS.Platform;
 };
+
+/** 省略された値を起動時の値で補った、コマンド解決の入力です。 */
+type CommandSearch = Required<ResolveCommandsParameters>;
 
 /** 実行ファイル探索の規則です。 */
 type SearchContext = {
@@ -208,6 +211,40 @@ const AFPLAY_PATH = '/usr/bin/afplay',
 
     return candidate;
   },
+  /** 省略された入力を、起動時の値で補います。 */
+  withSearchDefaults = ({
+    cwd = process.cwd(),
+    environment = process.env,
+    fileSystem = nodeFileSystem,
+    platform = process.platform,
+  }: ResolveCommandsParameters): CommandSearch => ({ cwd, environment, fileSystem, platform }),
+  /** 固定パスのコマンドが実行可能ならそのパスを、そうでなければ`undefined`を返します。 */
+  findFixedCommand = (commandPath: string, { fileSystem }: CommandSearch): string | undefined => {
+    if (fileSystem.isExecutableFile(commandPath)) {
+      return commandPath;
+    }
+
+    return undefined;
+  },
+  /** Linuxの`PATH`のうち、絶対パスのディレクトリからコマンドを探します。 */
+  findLinuxCommand = (
+    name: string,
+    { cwd, environment, fileSystem }: CommandSearch,
+  ): string | undefined =>
+    findInPath(name, environment, {
+      caseInsensitive: false,
+      excludedDirectories: excludedDirectoriesFor(cwd, fileSystem),
+      fileSystem,
+      pathApi: path.posix,
+    }),
+  /** Windowsの`SystemRoot`配下にある固定のPowerShellを探します。 */
+  findPowerShell = ({ cwd, environment, fileSystem }: CommandSearch): string | undefined =>
+    findWindowsPowerShell(environment, {
+      caseInsensitive: true,
+      excludedDirectories: excludedDirectoriesFor(cwd, fileSystem),
+      fileSystem,
+      pathApi: path.win32,
+    }),
   /**
    * 再生コマンドを絶対パスへ1回だけ解決します。
    *
@@ -219,42 +256,21 @@ const AFPLAY_PATH = '/usr/bin/afplay',
    * @param parameters 解決対象のOSと起動時の環境。
    * @returns 利用可能な再生コマンドの絶対パス。
    */
-  resolvePlayerCommands = ({
-    cwd = process.cwd(),
-    environment = process.env,
-    fileSystem = nodeFileSystem,
-    platform = process.platform,
-  }: ResolvePlayerCommandsParameters = {}): PlayerCommands => {
-    switch (platform) {
-      case 'darwin': {
-        if (fileSystem.isExecutableFile(AFPLAY_PATH)) {
-          return { afplay: AFPLAY_PATH };
-        }
+  resolvePlayerCommands = (parameters: ResolveCommandsParameters = {}): PlayerCommands => {
+    const search = withSearchDefaults(parameters);
 
-        return {};
+    switch (search.platform) {
+      case 'darwin': {
+        return { afplay: findFixedCommand(AFPLAY_PATH, search) };
       }
       case 'linux': {
-        const context: SearchContext = {
-          caseInsensitive: false,
-          excludedDirectories: excludedDirectoriesFor(cwd, fileSystem),
-          fileSystem,
-          pathApi: path.posix,
-        };
-
         return {
-          aplay: findInPath('aplay', environment, context),
-          paplay: findInPath('paplay', environment, context),
+          aplay: findLinuxCommand('aplay', search),
+          paplay: findLinuxCommand('paplay', search),
         };
       }
       case 'win32': {
-        const context: SearchContext = {
-          caseInsensitive: true,
-          excludedDirectories: excludedDirectoriesFor(cwd, fileSystem),
-          fileSystem,
-          pathApi: path.win32,
-        };
-
-        return { powershell: findWindowsPowerShell(environment, context) };
+        return { powershell: findPowerShell(search) };
       }
       default: {
         return {};
@@ -262,5 +278,11 @@ const AFPLAY_PATH = '/usr/bin/afplay',
     }
   };
 
-export { resolvePlayerCommands };
-export type { CommandFileSystem, PlayerCommands, ResolvePlayerCommandsParameters };
+export {
+  findFixedCommand,
+  findLinuxCommand,
+  findPowerShell,
+  resolvePlayerCommands,
+  withSearchDefaults,
+};
+export type { CommandFileSystem, CommandSearch, PlayerCommands, ResolveCommandsParameters };
