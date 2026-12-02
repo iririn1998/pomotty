@@ -54,6 +54,8 @@ const MINUTE_MS = 60_000,
     '          Start with completion sounds muted (press m to toggle while running)',
     '  --notify',
     '          Show a desktop notification when each phase ends',
+    '  --no-title',
+    '          Do not show the remaining time in the terminal tab or window title',
     '  -p, --preset <name>',
     '          Use a preset (built-in: classic, deep, quick)',
     '  --config <path>',
@@ -69,6 +71,8 @@ const MINUTE_MS = 60_000,
     '',
   ].join('\n'),
   brokenPipe = (): Error => Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }),
+  /** OSC 0でタイトルを設定する制御列です。 */
+  setTitle = (title: string): string => `\u001B]0;${title}\u0007`,
   /** 書き込みを記録し、`error`イベントを発生させられる偽の標準出力を作成します。 */
   createStdout = (failWrite?: (output: string) => void): FakeStdout => {
     const emitter = new EventEmitter();
@@ -837,7 +841,9 @@ describe('デスクトップ通知', () => {
 
 describe('残り時間の画面', () => {
   const HIDE_CURSOR = '\u001B[?25l',
-    SHOW_CURSOR = '\u001B[?25h';
+    SHOW_CURSOR = '\u001B[?25h',
+    SAVE_TITLE = '\u001B[22;0t',
+    RESTORE_TITLE = '\u001B[23;0t';
 
   test('画面を同じ位置へ描き直し、フェーズの完了だけを行として残す', async () => {
     const { events, exitCode, output, processEvents, stdin } = await runInteractive([
@@ -853,17 +859,22 @@ describe('残り時間の画面', () => {
     expect(exitCode).toBe(0);
     expect(
       output.startsWith(
-        `${LOGO}\n${HIDE_CURSOR}\u001B[2K  🍅 WORK                      Cycle 1 / 1\n`,
+        `${LOGO}\n${HIDE_CURSOR}${SAVE_TITLE}${setTitle('🍅 1:00 · Work 1/1')}\u001B[2K  🍅 WORK                      Cycle 1 / 1\n`,
       ),
     ).toBe(true);
+    expect(output).toContain(setTitle('🍅 0:59 · Work 1/1'));
     expect(output).toContain('\u001B[2K          ████      ██████ ██████\n');
     expect(output).toContain('\u001B[2K  0:01 elapsed       1%         1:00 total\n');
     expect(output).toContain('\u001B[2K  [space] pause   [s] skip   [q] quit   [m] mute\n');
-    expect(output).toContain('✅ Work complete.\n\u001B[2K  ☕ BREAK');
+    expect(output).toContain(
+      `✅ Work complete.\n${setTitle('☕ 1:00 · Break 1/1')}\u001B[2K  ☕ BREAK`,
+    );
     expect(output).toContain('\u001B[15A\u001B[2K  🍅 WORK');
     expect(output).not.toContain('\u001B[31m');
     expect(output).not.toContain('started');
-    expect(output.endsWith(`✅ Break complete.\n${SHOW_CURSOR}🎉 Pomodoro complete.\n`)).toBe(true);
+    expect(
+      output.endsWith(`✅ Break complete.\n${SHOW_CURSOR}${RESTORE_TITLE}🎉 Pomodoro complete.\n`),
+    ).toBe(true);
     expect(stdin.rawModes).toEqual([true, false]);
     expect(processEvents.listenerCount()).toBe(0);
     expect(events).toEqual([
@@ -934,7 +945,7 @@ describe('残り時間の画面', () => {
       const result = await runInteractive([], new Map([[1, key]]));
 
       expect(result.exitCode).toBe(exitCode);
-      expect(result.output.endsWith(SHOW_CURSOR)).toBe(true);
+      expect(result.output.endsWith(`${SHOW_CURSOR}${RESTORE_TITLE}`)).toBe(true);
       expect(result.stdin.rawModes).toEqual([true, false]);
       expect(result.processEvents.listenerCount()).toBe(0);
       expect(result.events).toEqual([
@@ -946,6 +957,43 @@ describe('残り時間の画面', () => {
       ]);
     },
   );
+
+  test.each([
+    { arguments_: ['--no-title'], config: undefined, name: '--no-title' },
+    { arguments_: [], config: '{"title": false}', name: 'title: false' },
+    { arguments_: ['--no-title'], config: '{"title": true}', name: '--no-titleとtitle: true' },
+  ])(
+    '$nameではタイトルを保存も変更もせず、カーソルだけを戻して終了する',
+    async ({ arguments_, config }) => {
+      const result = await runInteractive(
+        [...arguments_, '--work', '1', '--loop', '1'],
+        undefined,
+        {
+          configPath: '/config/pomotty/config.json',
+          readConfigFile: () => Promise.resolve(config),
+        },
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toContain(HIDE_CURSOR);
+      expect(result.output).not.toContain('\u001B]');
+      expect(result.output).not.toContain(SAVE_TITLE);
+      expect(result.output).not.toContain(RESTORE_TITLE);
+      expect(result.output.endsWith(`${SHOW_CURSOR}🎉 Pomodoro complete.\n`)).toBe(true);
+    },
+  );
+
+  test('設定ファイルにtitleを書かなければタイトルを更新する', async () => {
+    const result = await runInteractive(['--work', '1', '--loop', '1'], undefined, {
+      configPath: '/config/pomotty/config.json',
+      readConfigFile: () => Promise.resolve('{"mute": true}'),
+    });
+
+    expect(result.output).toContain(`${SAVE_TITLE}${setTitle('🍅 1:00 · Work 1/1')}`);
+    expect(result.output.endsWith(`${SHOW_CURSOR}${RESTORE_TITLE}🎉 Pomodoro complete.\n`)).toBe(
+      true,
+    );
+  });
 
   test('期限到達済みの最後の休憩でqを押すと、終了より完了を優先する', async () => {
     let currentTime = 0;

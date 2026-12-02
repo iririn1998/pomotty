@@ -80,10 +80,45 @@ describe('偽の端末', () => {
     expect(terminal.bells()).toBe(2);
   });
 
+  test('OSC 0でタイトルを設定し、終端のBELはベルとして数えない', () => {
+    const terminal = createVirtualTerminal({ title: 'shell' });
+
+    expect(terminal.title()).toBe('shell');
+
+    terminal.write('a\u001B]0;🍅 25:00 · Work 1/3\u0007b');
+
+    expect(terminal.title()).toBe('🍅 25:00 · Work 1/3');
+    expect(terminal.lines()).toEqual(['ab']);
+    expect(terminal.bells()).toBe(0);
+
+    terminal.write('\u001B]0;ST\u001B\\');
+
+    expect(terminal.title()).toBe('ST');
+  });
+
+  test('タイトルスタックへ保存し、保存した順と逆に復元する', () => {
+    const terminal = createVirtualTerminal({ title: 'shell' });
+
+    terminal.write('\u001B[22;0t\u001B]0;first\u0007\u001B[22;0t\u001B]0;second\u0007');
+
+    expect(terminal.savedTitleCount()).toBe(2);
+
+    terminal.write('\u001B[23;0t');
+
+    expect(terminal.title()).toBe('first');
+
+    terminal.write('\u001B[23;0t');
+
+    expect(terminal.title()).toBe('shell');
+    expect(terminal.savedTitleCount()).toBe(0);
+  });
+
   test.each([
     { name: '未対応の制御列', output: '\u001B[5C' },
     { name: '未対応のSGR', output: '\u001B[1m' },
     { name: '未対応の制御文字', output: '\t' },
+    { name: '未対応のOSC', output: '\u001B]2;title\u0007' },
+    { name: '保存していないタイトルの復元', output: '\u001B[23;0t' },
   ])('$nameは誤った出力として例外にする', ({ output }) => {
     expect(() => createVirtualTerminal().write(output)).toThrow();
   });

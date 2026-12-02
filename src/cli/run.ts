@@ -255,13 +255,12 @@ const CLI_ARGUMENTS_START_INDEX = 2,
         color,
         interactive,
         muted: request.muted,
-        onStop: (reason) => {
-          requestShutdown(STOP_EXIT_CODES[reason], false);
-        },
+        onStop: (reason) => requestShutdown(STOP_EXIT_CODES[reason], false),
         processEvents,
         settings,
         stdin,
         stdout,
+        title: request.title,
         write: writeOutput,
       });
 

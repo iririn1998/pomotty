@@ -20,8 +20,8 @@ type Cell = {
 /**
  * 書き込まれた制御列を解釈し、端末に見える画面を再現する偽の標準出力です。
  *
- * アプリが使う制御列（カーソル移動、行消去、色、カーソルの表示切り替え）だけを
- * 解釈し、それ以外の制御列は誤った出力として例外にします。行は上限なく保持する
+ * アプリが使う制御列（カーソル移動、行消去、色、カーソルの表示切り替え、タイトルの
+ * 設定・保存・復元）だけを解釈し、それ以外の制御列は誤った出力として例外にします。行は上限なく保持する
  * ため、スクロールで画面外へ出た行も`lines()`に含まれます。右端を超える文字は
  * 実際の端末と同じく次の行へ折り返し、その回数を`wraps()`で返します。
  */
@@ -50,8 +50,14 @@ type VirtualTerminal = OutputStream & {
   /** 右端を超えて自動で折り返した回数です。 */
   readonly wraps: () => number;
 
-  /** 鳴らしたベルの回数です。 */
+  /** 鳴らしたベルの回数です。OSCの終端のBELは数えません。 */
   readonly bells: () => number;
+
+  /** タブ／ウィンドウのタイトルです。 */
+  readonly title: () => string;
+
+  /** タイトルスタックに保存されているタイトルの数です。 */
+  readonly savedTitleCount: () => number;
 
   /** 列数を変更し、`resize`イベントを発生させます。 */
   readonly resize: (columns: number) => void;
@@ -70,15 +76,21 @@ type VirtualTerminalOptions = {
 
   /** TTYとして振る舞うかを示します。 */
   readonly isTTY?: boolean;
+
+  /** 開始時のタブ／ウィンドウのタイトルです。 */
+  readonly title?: string;
 };
 
 const DEFAULT_COLUMNS = 80,
   ESCAPE = '\u001B',
   BELL = '\u0007',
-  /** 制御列、または1文字に一致します。 */
-  // 端末の制御列を解釈するため、ESCに一致させます。
-  // oxlint-disable-next-line no-control-regex
-  TOKEN = /\u001B\[(?<parameters>[?\d;]*)(?<command>[A-Za-z])|[\s\S]/gu,
+  /** CSI、BELかSTで終わるOSC、または1文字に一致します。 */
+  TOKEN =
+    // 端末の制御列を解釈するため、ESCとBELに一致させます。
+    // oxlint-disable-next-line no-control-regex
+    /\u001B\[(?<parameters>[?\d;]*)(?<command>[A-Za-z])|\u001B\](?<osc>[^\u0007\u001B]*)(?:\u0007|\u001B\\)|[\s\S]/gu,
+  /** アイコン名とウィンドウタイトルを設定するOSCの番号です。 */
+  OSC_SET_TITLE = '0;',
   ZERO_WIDTH = 0,
   NOT_FOUND = -1,
   SGR_COLORS: Readonly<Record<string, Color>> = {
@@ -151,9 +163,11 @@ const DEFAULT_COLUMNS = 80,
   createVirtualTerminal = ({
     columns: initialColumns = DEFAULT_COLUMNS,
     isTTY = true,
+    title: initialTitle = '',
   }: VirtualTerminalOptions = {}): VirtualTerminal => {
     const emitter = new EventEmitter(),
-      rows: Cell[][] = [[]];
+      rows: Cell[][] = [[]],
+      savedTitles: string[] = [];
     let bellCount = 0,
       color: Color,
       column = 0,
@@ -162,6 +176,7 @@ const DEFAULT_COLUMNS = 80,
       pendingWrap = false,
       raw = '',
       row = 0,
+      title = initialTitle,
       wrapCount = 0;
 
     const currentRow = (): Cell[] => {
@@ -259,14 +274,39 @@ const DEFAULT_COLUMNS = 80,
           return;
         }
 
+        if (sequence === '22;0t') {
+          savedTitles.push(title);
+          return;
+        }
+
+        if (sequence === '23;0t') {
+          const saved = savedTitles.pop();
+
+          if (saved === undefined) {
+            throw new Error('タイトルを保存していないのに復元しようとしました。');
+          }
+
+          title = saved;
+          return;
+        }
+
         throw new Error(`未対応の制御列です: ${JSON.stringify(`${ESCAPE}[${sequence}`)}`);
+      },
+      applyOperatingSystemCommand = (osc: string): void => {
+        if (!osc.startsWith(OSC_SET_TITLE)) {
+          throw new Error(`未対応のOSCです: ${JSON.stringify(osc)}`);
+        }
+
+        title = osc.slice(OSC_SET_TITLE.length);
       },
       interpret = (output: string): void => {
         for (const match of output.matchAll(TOKEN)) {
           const [token] = match,
-            { command, parameters } = match.groups ?? {};
+            { command, osc, parameters } = match.groups ?? {};
 
-          if (command !== undefined) {
+          if (osc !== undefined) {
+            applyOperatingSystemCommand(osc);
+          } else if (command !== undefined) {
             applyControlSequence(parameters ?? '', command);
           } else if (token === '\n') {
             newLine();
@@ -306,7 +346,9 @@ const DEFAULT_COLUMNS = 80,
         emitter.emit('resize');
       },
       resizeListenerCount: () => emitter.listenerCount('resize'),
+      savedTitleCount: () => savedTitles.length,
       text: () => lines().join('\n'),
+      title: () => title,
       wraps: () => wrapCount,
       write: (output) => {
         raw += output;

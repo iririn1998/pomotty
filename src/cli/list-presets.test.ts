@@ -23,6 +23,7 @@ test('既定のプリセットに印を付け、定義元を表示する', () =>
       ['deep', { break: 15, work: 90 }],
       ['writing', { loop: 12 }],
     ]),
+    title: true,
     values: {},
   });
 

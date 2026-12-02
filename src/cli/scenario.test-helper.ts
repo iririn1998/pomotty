@@ -58,7 +58,7 @@ type ScenarioOptions = {
  * 書き込み、Node.jsのキー解釈を経てアプリへ届きます。
  */
 type Scenario = {
-  /** アプリが描画した画面を再現する端末です。 */
+  /** アプリが描画した画面を再現する端末です。開始時のタブ／ウィンドウのタイトルは`shell`です。 */
   readonly terminal: VirtualTerminal;
 
   /** シナリオ開始からの壁時計の経過時間（ミリ秒）です。 */
@@ -141,6 +141,8 @@ type PendingSleep = {
 };
 
 const START_TIME = Date.UTC(2026, 0, 1),
+  /** シナリオ開始時の端末のタイトルです。アプリが終了時に戻すべきタイトルです。 */
+  INITIAL_TITLE = 'shell',
   MS_PER_SECOND = 1000,
   SECONDS_PER_MINUTE = 60,
   MINUTES_PER_HOUR = 60,
@@ -293,7 +295,7 @@ const START_TIME = Date.UTC(2026, 0, 1),
     interactive = true,
     overrides = {},
   }: ScenarioOptions = {}): Promise<Scenario> => {
-    const terminal = createVirtualTerminal({ columns, isTTY: interactive }),
+    const terminal = createVirtualTerminal({ columns, isTTY: interactive, title: INITIAL_TITLE }),
       processEvents = new EventEmitter(),
       rawModes: boolean[] = [],
       sideEffects: string[] = [],

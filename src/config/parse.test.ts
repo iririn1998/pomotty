@@ -12,9 +12,9 @@ const PATH = '/home/u/.config/pomotty/config.json',
   });
 
 describe('正しい設定', () => {
-  test('空のオブジェクトを受理し、ミュートも通知もしない設定とする', () => {
+  test('空のオブジェクトを受理し、ミュートも通知もせず、タイトルは更新する設定とする', () => {
     expect(parse({})).toEqual({
-      config: { mute: false, notify: false, presets: new Map(), values: {} },
+      config: { mute: false, notify: false, presets: new Map(), title: true, values: {} },
       kind: 'ok',
     });
   });
@@ -29,6 +29,7 @@ describe('正しい設定', () => {
         mute: true,
         notify: true,
         presets: { focus: { break: 8, work: 40 }, short: {} },
+        title: false,
         work: 25,
       }),
     ).toEqual({
@@ -40,6 +41,7 @@ describe('正しい設定', () => {
           ['focus', { break: 8, work: 40 }],
           ['short', {}],
         ]),
+        title: false,
         values: { break: 5, loop: 4, work: 25 },
       },
       kind: 'ok',
@@ -54,6 +56,7 @@ describe('正しい設定', () => {
         mute: false,
         notify: false,
         presets: new Map([['focus', { work: 40 }]]),
+        title: true,
         values: { work: 25 },
       },
       kind: 'ok',
@@ -68,13 +71,18 @@ describe('正しい設定', () => {
     expect(parse({ notify })).toMatchObject({ config: { notify }, kind: 'ok' });
   });
 
-  test('defaultPreset、mute、notifyを指定するとすべてを読み取る', () => {
-    expect(parse({ defaultPreset: 'deep', mute: true, notify: true })).toStrictEqual({
+  test.each([true, false])('title: %sを読み取る', (title) => {
+    expect(parse({ title })).toMatchObject({ config: { title }, kind: 'ok' });
+  });
+
+  test('defaultPreset、mute、notify、titleを指定するとすべてを読み取る', () => {
+    expect(parse({ defaultPreset: 'deep', mute: true, notify: true, title: false })).toStrictEqual({
       config: {
         defaultPreset: 'deep',
         mute: true,
         notify: true,
         presets: new Map(),
+        title: false,
         values: {},
       },
       kind: 'ok',
@@ -201,6 +209,16 @@ describe('不正な設定', () => {
   test('プリセットにnotifyを書くとエラーにする', () => {
     expect(parse({ presets: { focus: { notify: true } } })).toEqual(
       invalid('Unknown key "notify" in presets.focus.'),
+    );
+  });
+
+  test.each([['false'], [1], [0], [null], [{}]])('titleが%jならエラーにする', (value) => {
+    expect(parse({ title: value })).toEqual(invalid('title must be true or false.'));
+  });
+
+  test('プリセットにtitleを書くとエラーにする', () => {
+    expect(parse({ presets: { focus: { title: false } } })).toEqual(
+      invalid('Unknown key "title" in presets.focus.'),
     );
   });
 

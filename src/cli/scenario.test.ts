@@ -758,6 +758,116 @@ describe('デスクトップ通知', () => {
   });
 });
 
+describe('ターミナルのタイトル', () => {
+  test('開始確認中はタイトルを変えず、作業を始めると残り時間・フェーズ・サイクルを表示する', async () => {
+    const app = await startScenario({ arguments_: SHORT });
+
+    expect(app.terminal.title()).toBe('shell');
+
+    await app.press('enter');
+
+    expect(app.terminal.title()).toBe('🍅 1:00 · Work 1/2');
+
+    await app.advance('0:20.500');
+
+    expect(app.terminal.title()).toBe('🍅 0:40 · Work 1/2');
+    expect(clockOf(app)).toBe('0:40');
+  });
+
+  test('休憩に入るとタイトルも切り替え、一時停止中は一時停止のアイコンを表示する', async () => {
+    const app = await startTimer();
+
+    await app.advance('1:00');
+
+    expect(app.terminal.title()).toBe('☕ 1:00 · Break 1/2');
+
+    await app.press('space');
+    await app.advance('0:30');
+
+    expect(app.terminal.title()).toBe('⏸️ 1:00 · Break 1/2');
+
+    await app.press('space');
+    await app.advance('0:01');
+
+    expect(app.terminal.title()).toBe('☕ 0:59 · Break 1/2');
+  });
+
+  test('skipすると次のフェーズのタイトルに切り替え、次のサイクルの番号を表示する', async () => {
+    const app = await startTimer();
+
+    await app.press('s');
+    await app.advance('0:00.250');
+
+    expect(app.terminal.title()).toBe('☕ 1:00 · Break 1/2');
+
+    await app.press('s');
+    await app.advance('0:00.250');
+
+    expect(app.terminal.title()).toBe('🍅 1:00 · Work 2/2');
+  });
+
+  test('ポモドーロが完了すると元のタイトルに戻す', async () => {
+    const app = await startTimer();
+
+    await app.advance('3:00');
+
+    expect(app.exitCode()).toBe(0);
+    expect(app.terminal.title()).toBe('shell');
+    expect(app.terminal.savedTitleCount()).toBe(0);
+  });
+
+  test.each([
+    { name: 'q', stop: (app: Scenario): Promise<void> => app.press('q') },
+    { name: 'Ctrl+C', stop: (app: Scenario): Promise<void> => app.press('ctrl+c') },
+    { name: 'SIGTERM', stop: (app: Scenario): Promise<void> => app.signal('SIGTERM') },
+    { name: 'SIGHUP', stop: (app: Scenario): Promise<void> => app.signal('SIGHUP') },
+  ])('$nameで止めても元のタイトルに戻す', async ({ stop }) => {
+    const app = await startTimer();
+
+    await app.advance('0:10');
+    await stop(app);
+
+    expect(app.finished()).toBe(true);
+    expect(app.terminal.title()).toBe('shell');
+    expect(app.terminal.savedTitleCount()).toBe(0);
+  });
+
+  test.each([
+    { arguments_: ['--no-title'], config: undefined, name: '--no-title' },
+    { arguments_: [], config: '{"title": false}', name: '設定ファイルのtitle: false' },
+  ])('$nameではタイトルを変えない', async ({ arguments_, config }) => {
+    const app = await startTimer({
+      arguments_: [...SHORT, ...arguments_],
+      overrides: {
+        configPath: '/config/pomotty/config.json',
+        readConfigFile: () => Promise.resolve(config),
+      },
+    });
+
+    await app.advance('0:10');
+
+    expect(app.terminal.title()).toBe('shell');
+    expect(clockOf(app)).toBe('0:50');
+
+    await app.press('q');
+
+    expect(app.terminal.raw()).not.toContain('\u001B]');
+    expect(app.terminal.savedTitleCount()).toBe(0);
+  });
+
+  test('標準入出力が端末でない場合はタイトルを変えない', async () => {
+    const app = await startScenario({ arguments_: SHORT, interactive: false });
+
+    await app.press('enter');
+    await app.advance('3:00');
+
+    expect(app.exitCode()).toBe(0);
+    expect(app.terminal.title()).toBe('shell');
+    expect(app.terminal.raw()).not.toContain('\u001B]');
+    expect(app.terminal.raw()).not.toContain('\u001B[22;0t');
+  });
+});
+
 describe('終了', () => {
   test.each([
     { exitCode: 0, key: 'q', name: 'q' },

@@ -1,5 +1,5 @@
 import { cellWidth, stringifyFrameLine } from './frame-line.ts';
-import { createTimerFrame } from './timer-view.ts';
+import { createTimerFrame, createTimerTitle } from './timer-view.ts';
 import type { TimerPhase, TimerSettings } from '#src/timer/state.ts';
 import { describe, expect, test } from 'vitest';
 
@@ -10,6 +10,13 @@ const MINUTE_MS = 60_000,
     finalBreak: true,
     loopCount: 3,
     workDurationMs: 15 * MINUTE_MS,
+  },
+  /** タイトルのテストで使う、標準の作業時間と休憩時間の設定です。 */
+  TITLE_SETTINGS: TimerSettings = {
+    breakDurationMs: 5 * MINUTE_MS,
+    finalBreak: false,
+    loopCount: 3,
+    workDurationMs: 25 * MINUTE_MS,
   },
   /** 指定した状態の画面を、色なしの文字列の配列として返します。 */
   frameFor = ({
@@ -257,5 +264,67 @@ describe('狭い端末の画面', () => {
 
   test('列数を取得できない場合は80列として扱う', () => {
     expect(frameFor({ columns: 0, remainingMs: MINUTE_MS })).toHaveLength(17);
+  });
+});
+
+/** 指定した状態のターミナルのタイトルを返します。 */
+const titleFor = ({
+  cycle = 1,
+  paused = false,
+  phase = 'work',
+  remainingMs,
+  settings = TITLE_SETTINGS,
+}: {
+  readonly cycle?: number;
+  readonly paused?: boolean;
+  readonly phase?: TimerPhase;
+  readonly remainingMs: number;
+  readonly settings?: TimerSettings;
+}): string =>
+  createTimerTitle({
+    now: NOW,
+    settings,
+    state: {
+      completedPomodoros: 0,
+      cycle,
+      endsAt: NOW + remainingMs,
+      paused,
+      phase,
+      remainingMs,
+    },
+  });
+
+describe('ターミナルのタイトル', () => {
+  test('作業中はトマトのアイコン、残り時間、フェーズ名、サイクルを並べる', () => {
+    expect(titleFor({ remainingMs: 25 * MINUTE_MS })).toBe('🍅 25:00 · Work 1/3');
+  });
+
+  test('休憩中はコーヒーのアイコンと休憩のフェーズ名にする', () => {
+    expect(titleFor({ cycle: 2, phase: 'break', remainingMs: 4 * MINUTE_MS + 59_000 })).toBe(
+      '☕ 4:59 · Break 2/3',
+    );
+  });
+
+  test('残り時間は画面と同じく秒を切り上げて表示する', () => {
+    expect(titleFor({ remainingMs: 1 })).toBe('🍅 0:01 · Work 1/3');
+    expect(titleFor({ remainingMs: 59_001 })).toBe('🍅 1:00 · Work 1/3');
+  });
+
+  test('一時停止中はフェーズに関係なく一時停止のアイコンにし、止めた時点の残り時間を表示する', () => {
+    expect(titleFor({ paused: true, remainingMs: 12 * MINUTE_MS + 34_000 })).toBe(
+      '⏸️ 12:34 · Work 1/3',
+    );
+    expect(titleFor({ paused: true, phase: 'break', remainingMs: 30_000 })).toBe(
+      '⏸️ 0:30 · Break 1/3',
+    );
+  });
+
+  test('1時間以上の残り時間は時・分・秒で表示する', () => {
+    expect(
+      titleFor({
+        remainingMs: 90 * MINUTE_MS,
+        settings: { ...TITLE_SETTINGS, loopCount: 12, workDurationMs: 90 * MINUTE_MS },
+      }),
+    ).toBe('🍅 1:30:00 · Work 1/12');
   });
 });

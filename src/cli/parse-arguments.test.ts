@@ -12,6 +12,7 @@ const DEFAULT_CONFIG = { kind: 'default' } as const,
     finalBreak: false,
     kind: 'run',
     mute: false,
+    noTitle: false,
     notify: false,
     overrides,
     ...extra,
@@ -189,6 +190,46 @@ describe('--notify', () => {
   });
 });
 
+describe('--no-title', () => {
+  test.each([
+    { arguments_: ['--no-title'], expected: runWith({}, { noTitle: true }), name: '単独' },
+    {
+      arguments_: ['--mute', '--no-title', '--notify', '-p', 'deep'],
+      expected: runWith({}, { mute: true, noTitle: true, notify: true, preset: 'deep' }),
+      name: '他のオプションと併用',
+    },
+  ])('タイトルを更新しない指定を返す: $name', ({ arguments_, expected }) => {
+    expect(parseCliArguments(arguments_)).toEqual(expected);
+  });
+
+  test('後続の引数を値として消費しない', () => {
+    expect(parseCliArguments(['--no-title', '--loop', '2'])).toEqual(
+      runWith({ loop: 2 }, { noTitle: true }),
+    );
+  });
+
+  test.each(['--no-title=true', '--no-title='])('値を指定すると拒否する: %s', (argument) => {
+    expect(parseCliArguments([argument])).toEqual({
+      kind: 'error',
+      message: 'Error: --no-title does not take a value.\n',
+    });
+  });
+
+  test('重複指定を拒否する', () => {
+    expect(parseCliArguments(['--no-title', '--no-title'])).toEqual({
+      kind: 'error',
+      message: 'Error: --no-title may only be specified once.\n',
+    });
+  });
+
+  test('--titleは未知のオプションとして拒否する', () => {
+    expect(parseCliArguments(['--title'])).toEqual({
+      kind: 'error',
+      message: 'Error: Unknown option: "--title"\n',
+    });
+  });
+});
+
 describe.each(['--work', '--break'])('%s', (option) => {
   test.each([MINIMUM_DURATION_MINUTES, MAXIMUM_DURATION_MINUTES])(
     '%i分を受理する',
@@ -317,6 +358,7 @@ describe('--config と --no-config', () => {
       finalBreak: false,
       kind: 'run',
       mute: false,
+      noTitle: false,
       notify: false,
       overrides: {},
     });
@@ -338,6 +380,7 @@ describe('--config と --no-config', () => {
       finalBreak: false,
       kind: 'run',
       mute: false,
+      noTitle: false,
       notify: false,
       overrides: { work: 10 },
     });
@@ -395,11 +438,12 @@ describe('--list-presets', () => {
     ['--final-break'],
     ['--mute'],
     ['--notify'],
+    ['--no-title'],
   ])('タイマーの値やプリセットとの組み合わせを拒否する: %j', (...arguments_) => {
     expect(parseCliArguments(['--list-presets', ...arguments_])).toEqual({
       kind: 'error',
       message:
-        'Error: --list-presets cannot be combined with --work, --break, --loop, --preset, --final-break, --mute, or --notify.\n',
+        'Error: --list-presets cannot be combined with --work, --break, --loop, --preset, --final-break, --mute, --notify, or --no-title.\n',
     });
   });
 

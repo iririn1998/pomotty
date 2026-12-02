@@ -68,6 +68,15 @@ pomotty --notify
 pomotty -p deep --notify --mute
 ```
 
+While the timer runs, the terminal tab or window title shows the remaining time,
+such as `🍅 12:34 · Work 2/3` (`☕` during breaks, `⏸️` while paused), so you can
+check the timer from another tab. The original title is restored when the timer
+ends. Add `--no-title` to leave the title unchanged.
+
+```shell
+pomotty --no-title
+```
+
 Use `--preset` (or `-p`) to pick a named set of values. The three presets below are
 built in. When you combine a preset with options, the options take precedence. Run
 `--list-presets` to see all available presets.
@@ -96,6 +105,7 @@ and Linux, pomotty reads `$XDG_CONFIG_HOME/pomotty/config.json` (or
   "loop": 4,
   "mute": false,
   "notify": true,
+  "title": true,
   "defaultPreset": "focus",
   "presets": {
     "focus": { "work": 40, "break": 8 },
@@ -111,7 +121,8 @@ and a preset with the same name as a built-in one replaces it entirely. `default
 is the preset used when `--preset` is not given. Set `mute` to `true` to always start
 muted, as with `--mute`; there is no option to turn it off, so press `m` while the timer
 runs to unmute. Set `notify` to `true` to always show desktop notifications, as with
-`--notify`. Values take precedence in this order:
+`--notify`. Set `title` to `false` to always leave the terminal title unchanged, as
+with `--no-title`. Values take precedence in this order:
 options, preset, top-level config values, then defaults. To help you catch typos,
 unknown keys and out-of-range values are errors (exit code 1).
 
@@ -159,8 +170,8 @@ While the timer runs, you can use these keys:
 
 If the current phase has already reached its end time when you press a key, the
 phase is completed first and the key then applies to the next phase. On `SIGTERM`
-(143) or `SIGHUP` (129), the timer also restores the hidden cursor and the terminal
-input mode before exiting. When standard input or output is not a terminal (for
+(143) or `SIGHUP` (129), the timer also restores the hidden cursor, the terminal
+input mode, and the terminal title before exiting. When standard input or output is not a terminal (for
 example, a pipe or redirect), keys are not read and the timer prints one line when
 each phase starts and finishes.
 
@@ -191,6 +202,15 @@ completion sounds. When notifications cannot be shown, for example because
 the timer keeps running without them. On macOS, notifications are shown as coming
 from Script Editor; if none appear, check that notifications are allowed for Script
 Editor in System Settings > Notifications.
+
+The terminal title is set with the standard OSC escape sequence, which most
+terminals support, including Terminal.app, iTerm2, GNOME Terminal, Windows Terminal,
+and the VS Code terminal. pomotty saves the original title on the terminal's title
+stack when the timer starts and restores it when the timer ends. In terminals that
+cannot save titles, the last timer title stays until your shell or another program
+changes it. Inside tmux, the title becomes the pane title; to show it in the outer
+terminal, turn on tmux's `set-titles` option. The title is not changed when standard
+input or output is not a terminal.
 
 Playback and notification commands are resolved to absolute paths once at startup.
 Notification commands are resolved only when notifications are enabled. On Linux,

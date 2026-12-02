@@ -40,6 +40,10 @@ const OPTIONS = [
       name: '--notify',
     },
     {
+      description: 'Do not show the remaining time in the terminal tab or window title',
+      name: '--no-title',
+    },
+    {
       alias: '-p',
       description: `Use a preset (built-in: ${[...BUILTIN_PRESETS.keys()].join(', ')})`,
       name: '--preset',

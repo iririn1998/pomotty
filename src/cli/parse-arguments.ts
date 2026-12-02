@@ -19,6 +19,9 @@ type TimerCliArguments = {
   /** `--notify`でフェーズ完了時にデスクトップ通知を表示するかを示します。 */
   readonly notify: boolean;
 
+  /** `--no-title`でターミナルのタイトルの更新を無効にするかを示します。 */
+  readonly noTitle: boolean;
+
   /** CLIで指定した作業時間、休憩時間、繰り返し回数です。指定しない項目はキーを持ちません。 */
   readonly overrides: PartialTimerValues;
 
@@ -48,7 +51,13 @@ type NumericOption = '--break' | '--work' | '--loop';
 type ValueOption = NumericOption | '--config' | '--preset';
 
 /** 値を受け取らないCLIオプションです。 */
-type FlagOption = '--final-break' | '--list-presets' | '--mute' | '--no-config' | '--notify';
+type FlagOption =
+  | '--final-break'
+  | '--list-presets'
+  | '--mute'
+  | '--no-config'
+  | '--no-title'
+  | '--notify';
 
 /** CLI引数1個から取り出したオプション名と値です。 */
 type OptionArgument = {
@@ -64,6 +73,7 @@ type ParsedValues = {
   listPresets: boolean;
   mute: boolean;
   noConfig: boolean;
+  noTitle: boolean;
   notify: boolean;
   overrides: Partial<Record<TimerValueKey, number>>;
   preset?: string;
@@ -85,6 +95,7 @@ const ARGUMENT_INDEX_INCREMENT = 1,
     '--list-presets',
     '--mute',
     '--no-config',
+    '--no-title',
     '--notify',
   ],
   /** 値を受け取るオプションの名前と、その正式名です。 */
@@ -223,10 +234,11 @@ const ARGUMENT_INDEX_INCREMENT = 1,
         typeof parsed.preset === 'string' ||
         parsed.finalBreak ||
         parsed.mute ||
-        parsed.notify
+        parsed.notify ||
+        parsed.noTitle
       ) {
         return createError(
-          '--list-presets cannot be combined with --work, --break, --loop, --preset, --final-break, --mute, or --notify.',
+          '--list-presets cannot be combined with --work, --break, --loop, --preset, --final-break, --mute, --notify, or --no-title.',
         );
       }
 
@@ -239,6 +251,7 @@ const ARGUMENT_INDEX_INCREMENT = 1,
         finalBreak: parsed.finalBreak,
         kind: 'run',
         mute: parsed.mute,
+        noTitle: parsed.noTitle,
         notify: parsed.notify,
         overrides: parsed.overrides,
         preset: parsed.preset,
@@ -250,13 +263,14 @@ const ARGUMENT_INDEX_INCREMENT = 1,
       finalBreak: parsed.finalBreak,
       kind: 'run',
       mute: parsed.mute,
+      noTitle: parsed.noTitle,
       notify: parsed.notify,
       overrides: parsed.overrides,
     };
   },
   /**
    * CLI引数から作業時間、休憩時間、繰り返し回数、最後の休憩の有無、ミュートの有無、
-   * デスクトップ通知の有無、プリセット、設定ファイルの指定を解析します。
+   * デスクトップ通知の有無、タイトル更新の無効化、プリセット、設定ファイルの指定を解析します。
    */
   parseCliArguments = (arguments_: readonly string[]): ParseCliArgumentsResult => {
     if (arguments_.some((argument) => isHelpOption(argument))) {
@@ -273,6 +287,7 @@ const ARGUMENT_INDEX_INCREMENT = 1,
         listPresets: false,
         mute: false,
         noConfig: false,
+        noTitle: false,
         notify: false,
         overrides: {},
       };
@@ -300,6 +315,8 @@ const ARGUMENT_INDEX_INCREMENT = 1,
           parsed.mute = true;
         } else if (flagOption === '--notify') {
           parsed.notify = true;
+        } else if (flagOption === '--no-title') {
+          parsed.noTitle = true;
         } else {
           parsed.noConfig = true;
         }

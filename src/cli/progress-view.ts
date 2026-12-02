@@ -1,6 +1,7 @@
 import type { OutputStream, WriteOutput } from '#src/terminal/output.ts';
 import type { ProcessEvents, TerminationSignal } from '#src/terminal/terminal-guard.ts';
 import type { TimerPhase, TimerSettings, TimerState } from '#src/timer/state.ts';
+import { createTimerFrame, createTimerTitle } from '#src/terminal/timer-view.ts';
 import { isColorEnabled, stringifyFrameLine } from '#src/terminal/frame-line.ts';
 import { MILLISECONDS_PER_MINUTE } from '#src/timer/timer.ts';
 import type { SelectionInput } from '#src/terminal/input.ts';
@@ -8,7 +9,6 @@ import type { TimerControls } from '#src/timer/timer.ts';
 import type { TimerKey } from '#src/terminal/timer-keys.ts';
 import { createInlineRenderer } from '#src/terminal/inline-renderer.ts';
 import { createTerminalGuard } from '#src/terminal/terminal-guard.ts';
-import { createTimerFrame } from '#src/terminal/timer-view.ts';
 import process from 'node:process';
 import { watchTimerKeys } from '#src/terminal/timer-keys.ts';
 
@@ -87,6 +87,9 @@ type ProgressViewParameters = {
 
   /** 列数と幅の変更を取得する標準出力です。 */
   readonly stdout?: OutputStream;
+
+  /** 残り時間の画面で、ターミナルのタブ／ウィンドウのタイトルにも残り時間を表示するかを示します。 */
+  readonly title: boolean;
 
   /** 標準出力へ書き込む処理です。 */
   readonly write: WriteOutput;
@@ -173,6 +176,8 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
    *
    * 画面の表示中はカーソルを隠し、space、`s`、`q`、`m`、Ctrl+Cを操作として受け付けます。
    * `m`でミュートを切り替えると、次のtickを待たずに画面を描き直します。
+   * `title`が`true`なら画面と同じ状態からタブ／ウィンドウのタイトルも更新し、
+   * 終了時に元のタイトルへ戻します。
    * SIGHUP、SIGINT、SIGTERMでも`onStop`を呼び、通常の終了処理で端末を元に戻します。
    */
   createInteractiveView = ({
@@ -183,10 +188,11 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
     settings,
     stdin,
     terminal,
+    title,
     write,
   }: InteractiveViewParameters): TimerView => {
     const renderer = createInlineRenderer(write),
-      guard = createTerminalGuard({ onSignal: onStop, processEvents, terminal, write });
+      guard = createTerminalGuard({ onSignal: onStop, processEvents, terminal, title, write });
     let controls: TimerControls | undefined,
       latest: { readonly now: number; readonly state: TimerState } | undefined,
       muted = initiallyMuted;
@@ -197,6 +203,7 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
         }
 
         guard.hideCursor();
+        guard.setTitle(createTimerTitle({ now: latest.now, settings, state: latest.state }));
         renderer.render(
           createTimerFrame({
             columns: terminal.columns,
@@ -269,6 +276,7 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
     settings,
     stdin = process.stdin,
     stdout = process.stdout,
+    title,
     write,
   }: ProgressViewParameters): TimerView => {
     if (!(interactive ?? isInteractiveTerminal(stdin, stdout))) {
@@ -283,6 +291,7 @@ const PHASE_ICONS = { break: '☕', work: '🍅' } as const,
       settings,
       stdin,
       terminal: stdout,
+      title,
       write,
     });
   };
