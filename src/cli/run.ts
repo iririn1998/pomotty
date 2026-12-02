@@ -2,14 +2,14 @@ import type {
   CompletionNotifier,
   CompletionNotifierFactories,
 } from '#src/notification/completion-notifier.ts';
+import type { ConfirmWorkStartParameters, SelectionInput } from '#src/terminal/input.ts';
 import { MILLISECONDS_PER_MINUTE, runPomodoroTimer } from '#src/timer/timer.ts';
 import type { Now, Sleep } from '#src/timer/timer.ts';
-import type { OutputStream, WriteOutput } from '#src/terminal/output.ts';
 import type { ProgressViewParameters, StopReason, TimerView } from '#src/cli/progress-view.ts';
 import { createStandardOutput, isBrokenPipe } from '#src/terminal/output.ts';
 import { OPTIONS } from '#src/cli/constants.ts';
+import type { OutputStream } from '#src/terminal/output.ts';
 import type { ReadConfigFile } from '#src/cli/request.ts';
-import type { SelectionInput } from '#src/terminal/input.ts';
 import { confirmWorkStart } from '#src/terminal/input.ts';
 import { createCliOutput } from '#src/terminal/render.ts';
 import { createCompletionNotifier } from '#src/notification/completion-notifier.ts';
@@ -21,14 +21,10 @@ import { resolveCliRequest } from '#src/cli/request.ts';
 /** CLIの標準エラー出力へ文字列を書き込む処理です。 */
 type WriteError = (output: string) => void;
 
-/** 作業開始を確認する処理へ渡す値です。 */
-type ConfirmStartParameters = {
-  /** 終了処理の開始時に中断されるシグナルです。 */
-  readonly signal: AbortSignal;
-
-  /** 選択画面を出力する処理です。 */
-  readonly write: WriteOutput;
-};
+/** 作業開始を確認する処理へ渡す値です。`signal`は終了処理の開始時に中断します。 */
+type ConfirmStartParameters = Required<
+  Pick<ConfirmWorkStartParameters, 'onSignal' | 'processEvents' | 'signal' | 'write'>
+>;
 
 /** CLI実行時に差し替えられる処理を定義します。 */
 type RunCliParameters = CompletionNotifierFactories & {
@@ -64,7 +60,7 @@ type RunCliParameters = CompletionNotifierFactories & {
    */
   readonly interactive?: boolean;
 
-  /** 画面の表示中に、終了とシグナルのイベントを登録するプロセスです。 */
+  /** 開始確認と画面の表示中に、終了とシグナルのイベントを登録するプロセスです。 */
   readonly processEvents?: ProgressViewParameters['processEvents'];
 
   /** 画面に色を付けるかを示します。省略時は`NO_COLOR`から判定します。 */
@@ -163,7 +159,7 @@ const CLI_ARGUMENTS_START_INDEX = 2,
     stdin,
     stdout,
     interactive,
-    processEvents,
+    processEvents = process,
     color,
     readConfigFile,
     writeError = createDiagnosticWriter(),
@@ -232,7 +228,12 @@ const CLI_ARGUMENTS_START_INDEX = 2,
         return shutdownExitCode;
       }
 
-      const confirmed = await confirmStart({ signal: controller.signal, write: writeOutput });
+      const confirmed = await confirmStart({
+        onSignal: (signal) => requestShutdown(STOP_EXIT_CODES[signal], false),
+        processEvents,
+        signal: controller.signal,
+        write: writeOutput,
+      });
 
       if (shutdownExitCode !== undefined) {
         return shutdownExitCode;

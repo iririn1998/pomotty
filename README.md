@@ -170,8 +170,9 @@ While the timer runs, you can use these keys:
 
 If the current phase has already reached its end time when you press a key, the
 phase is completed first and the key then applies to the next phase. On `SIGTERM`
-(143) or `SIGHUP` (129), the timer also restores the hidden cursor, the terminal
-input mode, and the terminal title before exiting. When standard input or output is not a terminal (for
+(143) or `SIGHUP` (129), pomotty also restores the hidden cursor, the terminal
+input mode, and the terminal title before exiting, including while the start
+confirmation is shown. When standard input or output is not a terminal (for
 example, a pipe or redirect), keys are not read and the timer prints one line when
 each phase starts and finishes.
 

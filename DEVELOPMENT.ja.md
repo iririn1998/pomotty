@@ -55,6 +55,11 @@ expect(app.log()).toEqual([]); // まだ音は鳴っていない
 - `log()`は音の再生、終了コード、終了処理などの外部への作用を、
   `'15:00.000 play:work'`のように発生時刻付きで返します。
 
+`src/cli.test.ts`は、実際のCLIを子プロセスとして起動します。その一部は
+`src/pseudo-terminal.test-helper.py`を使って疑似端末でCLIを起動し、終了後に端末の
+入力設定（termios）が戻っていることを確かめるため、macOSとLinuxでは`python3`が必要です。
+疑似端末のないWindowsでは、これらのテストを実行しません。
+
 `pnpm test:coverage`は、カバレッジが`vitest.config.ts`の閾値を下回ると失敗します。
 `src/cli.ts`は`src/cli.test.ts`が子プロセスとして起動するため、計測の対象外です。
 

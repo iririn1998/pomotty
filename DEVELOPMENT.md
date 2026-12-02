@@ -59,6 +59,12 @@ expect(app.log()).toEqual([]); // No sound has played yet
 - `log()` returns side effects such as sounds, exit codes, and shutdown with
   timestamps, like `'15:00.000 play:work'`.
 
+`src/cli.test.ts` runs the real CLI in a child process. Some of its tests run the
+CLI in a pseudo-terminal through `src/pseudo-terminal.test-helper.py` to check that
+the terminal input settings (termios) are restored after the CLI exits, so they
+need `python3` on macOS and Linux. They are skipped on Windows, which has no
+pseudo-terminals.
+
 `pnpm test:coverage` fails when coverage drops below the thresholds in
 `vitest.config.ts`. `src/cli.ts` is excluded because `src/cli.test.ts` runs it in
 a child process.
