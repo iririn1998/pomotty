@@ -71,11 +71,12 @@ a child process.
 
 ## Releasing
 
-Releases are published by the [Release workflow](./.github/workflows/release.yml)
-when a `v*` tag is pushed. It checks that the tag points to a commit on `main`
-and matches the `package.json` version, publishes the package to npm, and
-creates a GitHub release with the same version, so npm and GitHub releases
-always stay in sync. Do not run `pnpm publish` locally.
+Packages are published to npm by the
+[Release workflow](./.github/workflows/release.yml) when a `v*` tag is pushed.
+It checks that the tag points to a commit on `main` and matches the
+`package.json` version, then publishes the package to npm. The workflow does not
+create GitHub releases: create the release and its notes by hand. Do not run
+`pnpm publish` locally.
 
 `main` can only be updated through pull requests, so merge the version bump into
 `main` with a pull request first, then tag `main`. Running `pnpm version patch`
@@ -106,6 +107,15 @@ leaving behind a tag that points to a commit outside `main`.
    git tag --annotate "$version" --message "$version"
    git push origin "$version"
    ```
+
+4. After the Release workflow succeeds, create a GitHub release for the tag by
+   hand. On the [new release page](https://github.com/iririn1998/pomotty/releases/new),
+   choose the tag, click **Generate release notes** to start from the list of
+   merged pull requests, edit the notes, and publish the release.
+
+Creating the release with a new tag on that page also creates the tag and runs
+the Release workflow, but the GitHub release then stays even if publishing to
+npm fails. Push the tag first and create the release once the package is on npm.
 
 When the README describes a feature that is not on npm yet, mark it with the next
 version that includes it, such as "v1.3.0 and later". When bumping the version,

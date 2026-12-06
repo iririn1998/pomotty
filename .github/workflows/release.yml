@@ -5,13 +5,15 @@ on:
     tags:
       - 'v*'
 
+# GitHub releases and their notes are created by hand, so the workflow only
+# needs to read the repository and request an OIDC token for npm.
 permissions:
-  contents: write
+  contents: read
   id-token: write
 
 jobs:
   release:
-    name: Publish to npm and create GitHub release
+    name: Publish to npm
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -73,8 +75,3 @@ jobs:
       - name: Publish to npm
         working-directory: ${{ runner.temp }}/package
         run: npm publish ./pomotty-*.tgz
-
-      - name: Create GitHub release
-        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
-        env:
-          GH_TOKEN: ${{ github.token }}
