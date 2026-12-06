@@ -111,9 +111,6 @@ and Linux, pomotty reads `$XDG_CONFIG_HOME/pomotty/config.json` (or
   "work": 25,
   "break": 5,
   "loop": 4,
-  "mute": false,
-  "notify": true,
-  "title": true,
   "defaultPreset": "focus",
   "presets": {
     "focus": { "work": 40, "break": 8 },
@@ -126,14 +123,25 @@ The top-level `work`, `break`, and `loop` are your usual values and accept the s
 ranges as the options. Preset names in `presets` may use letters, digits, `-`, and `_`,
 up to 32 characters. Values omitted from a preset fall back to the top-level values,
 and a preset with the same name as a built-in one replaces it entirely. `defaultPreset`
-is the preset used when `--preset` is not given. The `mute`, `notify`, and `title`
-keys are available in v1.3.0 and later. Set `mute` to `true` to always start muted,
-as with `--mute`; there is no option to turn it off, so press `m` while the timer
-runs to unmute. Set `notify` to `true` to always show desktop notifications, as with
-`--notify`. Set `title` to `false` to always leave the terminal title unchanged, as
-with `--no-title`. Values take precedence in this order:
+is the preset used when `--preset` is not given. Values take precedence in this order:
 options, preset, top-level config values, then defaults. To help you catch typos,
 unknown keys and out-of-range values are errors (exit code 1).
+
+In v1.3.0 and later, you can also set `mute`, `notify`, and `title` at the top level.
+Earlier versions reject them as unknown keys.
+
+```json
+{
+  "mute": false,
+  "notify": true,
+  "title": true
+}
+```
+
+Set `mute` to `true` to always start muted, as with `--mute`; there is no option to
+turn it off, so press `m` while the timer runs to unmute. Set `notify` to `true` to
+always show desktop notifications, as with `--notify`. Set `title` to `false` to
+always leave the terminal title unchanged, as with `--no-title`.
 
 Use `--config <path>` to read a different file, or `--no-config` to skip config files.
 
@@ -161,11 +169,11 @@ and total time) and a timeline showing the work and break progress of each cycle
   [space] pause   [s] skip   [q] quit   [m] mute
 ```
 
-While muted, `🔇 MUTED` appears next to the phase name. Work is shown in red and
-breaks in green. Set `NO_COLOR` to a non-empty value to disable colors. In narrow
-terminals, the timer switches to a compact view with only the remaining time,
-percentage, and bar, or to a single line, and the startup logo is replaced with a
-short title.
+In v1.3.0 and later, the key guide also shows `[m] mute`, and `🔇 MUTED` appears
+next to the phase name while muted. Work is shown in red and breaks in green. Set
+`NO_COLOR` to a non-empty value to disable colors. In narrow terminals, the timer
+switches to a compact view with only the remaining time, percentage, and bar, or
+to a single line, and the startup logo is replaced with a short title.
 
 While the timer runs, you can use these keys:
 
@@ -179,11 +187,12 @@ While the timer runs, you can use these keys:
 
 If the current phase has already reached its end time when you press a key, the
 phase is completed first and the key then applies to the next phase. On `SIGTERM`
-(143) or `SIGHUP` (129), pomotty also restores the hidden cursor, the terminal
-input mode, and the terminal title before exiting, including while the start
-confirmation is shown. When standard input or output is not a terminal (for
-example, a pipe or redirect), keys are not read and the timer prints one line when
-each phase starts and finishes.
+(143) or `SIGHUP` (129), pomotty also restores the hidden cursor and the terminal
+input mode before exiting. In v1.3.0 and later, it also restores the terminal
+title, and it restores the terminal input mode even while the start confirmation
+is shown. When standard input or output is not a terminal (for example, a pipe or
+redirect), keys are not read and the timer prints one line when each phase starts
+and finishes.
 
 To see the available options, run:
 
@@ -200,27 +209,27 @@ pomotty --version
 Different notification sounds play when work and break sessions end. Sound
 playback uses `afplay` on macOS, `paplay` or `aplay` on Linux, and PowerShell on
 Windows. If audio playback is unavailable, the timer falls back to different
-numbers of terminal bells for work and break notifications. While muted (with
-`--mute`, `"mute": true`, or the `m` key), neither sounds nor terminal bells
-are played.
+numbers of terminal bells for work and break notifications. In v1.3.0 and later,
+while muted (with `--mute`, `"mute": true`, or the `m` key), neither sounds nor
+terminal bells are played.
 
-Desktop notifications (with `--notify` or `"notify": true`) use `osascript` on
-macOS, `notify-send` from libnotify on Linux, and PowerShell toast notifications on
-Windows. The notifications themselves are silent, so they do not overlap the
-completion sounds. When notifications cannot be shown, for example because
-`notify-send` is not installed or there is no desktop session (over SSH or in WSL),
-the timer keeps running without them. On macOS, notifications are shown as coming
-from Script Editor; if none appear, check that notifications are allowed for Script
-Editor in System Settings > Notifications.
+In v1.3.0 and later, desktop notifications (with `--notify` or `"notify": true`) use
+`osascript` on macOS, `notify-send` from libnotify on Linux, and PowerShell toast
+notifications on Windows. The notifications themselves are silent, so they do not
+overlap the completion sounds. When notifications cannot be shown, for example
+because `notify-send` is not installed or there is no desktop session (over SSH or
+in WSL), the timer keeps running without them. On macOS, notifications are shown as
+coming from Script Editor; if none appear, check that notifications are allowed for
+Script Editor in System Settings > Notifications.
 
-The terminal title is set with the standard OSC escape sequence, which most
-terminals support, including Terminal.app, iTerm2, GNOME Terminal, Windows Terminal,
-and the VS Code terminal. pomotty saves the original title on the terminal's title
-stack when the timer starts and restores it when the timer ends. In terminals that
-cannot save titles, the last timer title stays until your shell or another program
-changes it. Inside tmux, the title becomes the pane title; to show it in the outer
-terminal, turn on tmux's `set-titles` option. The title is not changed when standard
-input or output is not a terminal.
+In v1.3.0 and later, the terminal title is set with the standard OSC escape
+sequence, which most terminals support, including Terminal.app, iTerm2, GNOME
+Terminal, Windows Terminal, and the VS Code terminal. pomotty saves the original
+title on the terminal's title stack when the timer starts and restores it when the
+timer ends. In terminals that cannot save titles, the last timer title stays until
+your shell or another program changes it. Inside tmux, the title becomes the pane
+title; to show it in the outer terminal, turn on tmux's `set-titles` option. The
+title is not changed when standard input or output is not a terminal.
 
 Playback and notification commands are resolved to absolute paths once at startup.
 Notification commands are resolved only when notifications are enabled. On Linux,
