@@ -67,8 +67,8 @@ expect(app.log()).toEqual([]); // まだ音は鳴っていない
 
 `v*`タグをpushすると[Releaseワークフロー](./.github/workflows/release.yml)が実行されます。
 タグが`main`ブランチのコミットを指し、`package.json`のバージョンと一致することを
-確認したうえで、npmへ公開し、同じバージョンのGitHub Releaseを作成するため、
-npmとGitHub Releasesは常に一致します。ローカルでは`pnpm publish`を実行しないでください。
+確認したうえで、npmへ公開します。GitHub Releaseはワークフローでは作成しないため、
+リリースノートも含めて手動で作成します。ローカルでは`pnpm publish`を実行しないでください。
 
 `main`ブランチはプルリクエストからしか更新できないため、バージョンの更新も
 プルリクエストで`main`に取り込んでから、`main`にタグを付けます。`main`で
@@ -99,6 +99,15 @@ npmとGitHub Releasesは常に一致します。ローカルでは`pnpm publish`
    git tag --annotate "$version" --message "$version"
    git push origin "$version"
    ```
+
+4. Releaseワークフローが成功したら、そのタグのGitHub Releaseを手動で作成します。
+   [新規リリースのページ](https://github.com/iririn1998/pomotty/releases/new)でタグを選び、
+   **Generate release notes**でマージ済みプルリクエストの一覧を下書きにして、
+   リリースノートを編集してから公開します。
+
+このページで新しいタグを指定してReleaseを作成してもタグが作られ、Releaseワークフローが
+実行されます。ただし、その場合はnpmへの公開に失敗してもGitHub Releaseが残るため、
+先にタグをpushし、npmに公開されてからReleaseを作成してください。
 
 まだnpmに公開していない機能をREADMEで案内するときは、「v1.3.0以降」のように、
 その機能を含む次のバージョンを添えます。バージョンを更新するときは、README.mdと
